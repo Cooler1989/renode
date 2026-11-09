@@ -4,11 +4,13 @@ Runs an Arduino (Seeed SAMD core) or Embassy ELF for the Wio Terminal (ATSAMD51P
 
 | File | Purpose |
 |---|---|
-| `platforms/boards/wio_terminal.repl` | Board: core, SysTick, PORT, LED, buttons, UARTs |
+| `platforms/boards/wio_terminal.repl` | Board: core, SysTick, flash and NVMCTRL, PORT, LED, buttons, UARTs |
+| `platforms/cpus/atsamd5x/SAMD5_NVMCTRL.cs` | Flash controller and flash array model, compiled when the platform is loaded |
 | `scripts/pydev/samd5-clocks.py` | Makes clock/oscillator status registers report ready, so clock init does not spin |
 | `scripts/pydev/samd5-sercom-sink.py` | SPI/I2C SERCOMs: transfers complete at once, data is discarded |
 | `scripts/single-node/wio_terminal.resc` | Loads the board and your ELF |
 | `tests/platforms/wio_terminal.robot` | Smoke test: waits for a line on Serial1 |
+| `tests/peripherals/SAMD5_NVMCTRL.robot` | Flash controller tests (listed in `tests/tests.yaml`) |
 
 ## Build the firmware
 
@@ -36,6 +38,17 @@ Useful monitor commands:
 - 5-way switch: `sysbus.gpioD.switch_up`, `switch_left`, `switch_right`, `switch_down`, `switch_press` (same `Press` / `Release`)
 - `sysbus.gpioA.user_led State` reads LED_BUILTIN (PA15)
 
+## Flash
+
+The 512 KiB flash at `0x0` is programmed through the NVMCTRL at `0x41004000` (512-byte pages, 16-byte quadwords, 8 KiB erase blocks).
+It starts erased (`0xFF`) and keeps its contents across `machine Reset`; the controller registers and the page buffer are reset.
+
+- Supported commands: `EB`, `WP`, `WQW`, `PBC`, `LR`, `UR`, `SBPDIS`, `CBPDIS`, `SWRST`, plus the `CTRLA.WMODE` automatic writes. Programming only clears bits, so erase a block before rewriting it.
+- CPU writes to the flash address range, including `sysbus WriteDoubleWord` from the monitor, only fill the page buffer. `LoadELF` and `LoadBinary` write the cells directly.
+- The fuse values are constructor parameters of `nvmctrl` in `wio_terminal.repl`: `bootProtection` (`BOOTPROT`, default `0xF` = no protected bootloader) and `regionLocks` (default all regions unlocked).
+- Code runs from the flash array as I/O memory, which is slower than RAM, and translated code is not invalidated when firmware reprograms code that it is executing.
+- Not modelled and reported with `PROGE` and `DONE` plus a warning in the log: `EP`, SmartEEPROM (`PARAM.SEE` is 0), the auxiliary/user pages, bank swap, power reduction, security bit, chip erase lock and ECC. Commands take no time.
+
 ## Test
 
 ```
@@ -43,7 +56,11 @@ Useful monitor commands:
     --variable ELF:/abs/path/app.elf --variable EXPECTED_LINE:"Hello"
 ```
 
-The test is not listed in `tests/tests.yaml` because it needs your ELF.
+The test is not listed in `tests/tests.yaml` because it needs your ELF. The flash controller tests need no firmware:
+
+```
+./renode-test tests/peripherals/SAMD5_NVMCTRL.robot
+```
 
 ## Not modelled
 

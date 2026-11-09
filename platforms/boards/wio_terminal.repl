@@ -1,5 +1,5 @@
 // Seeed Wio Terminal: ATSAMD51P19A, Cortex-M4F at 120 MHz, 512 KB flash, 192 KB SRAM.
-// Modelled: core, SysTick, DWT, PORT, user LED, buttons, 5-way switch and the Serial1/Serial2 UARTs.
+// Modelled: core, SysTick, DWT, NVMCTRL with programmable main flash, PORT, user LED, buttons, 5-way switch and the Serial1/Serial2 UARTs.
 // Clocks report ready; SPI/I2C SERCOMs complete every transfer and discard the data. See wio_terminal.md.
 
 cpu0: CPU.CortexM @ sysbus
@@ -11,8 +11,20 @@ nvic: IRQControllers.NVIC @ sysbus 0xE000E000
     -> cpu0@0
     systickFrequency: 120000000
 
-flash0: Memory.MappedMemory @ sysbus 0x0
+// Main flash: 512 KB, erased (0xFF) until firmware is loaded. CPU writes to it reach the NVMCTRL page buffer,
+// loaders (LoadELF, LoadBinary) write the cells directly.
+flash0: Memory.ArrayMemory @ none
     size: 0x80000
+    initialValue: 0xFF
+
+nvmctrl: MTD.SAMD5_NVMCTRL @ sysbus 0x41004000
+    flash: flash0
+    IRQ -> nvic@29
+    preinit:
+        include $ORIGIN/../cpus/atsamd5x/SAMD5_NVMCTRL.cs
+
+flashArray: MTD.SAMD5_FlashArray @ sysbus 0x0
+    controller: nvmctrl
 
 sram0: Memory.MappedMemory @ sysbus 0x20000000
     size: 0x30000

@@ -291,6 +291,7 @@
 - tests/native-interface/bus-handlers.robot
 - tests/platforms/ramn-terminal.robot
 - tests/peripherals/ST7789.robot
+- tests/peripherals/SAMD5_NVMCTRL.robot
 - tests/tools/renode-test.robot
 
 - signal_handling:
