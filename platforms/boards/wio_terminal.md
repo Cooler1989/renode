@@ -1,0 +1,66 @@
+# Wio Terminal in Renode
+
+Runs an Arduino (Seeed SAMD core) or Embassy ELF for the Wio Terminal (ATSAMD51P19A).
+
+| File | Purpose |
+|---|---|
+| `platforms/boards/wio_terminal.repl` | Board: core, SysTick, PORT, LED, buttons, UARTs |
+| `scripts/pydev/samd5-clocks.py` | Makes clock/oscillator status registers report ready, so clock init does not spin |
+| `scripts/pydev/samd5-sercom-sink.py` | SPI/I2C SERCOMs: transfers complete at once, data is discarded |
+| `scripts/single-node/wio_terminal.resc` | Loads the board and your ELF |
+| `tests/platforms/wio_terminal.robot` | Smoke test: waits for a line on Serial1 |
+
+## Build the firmware
+
+- Arduino: `arduino-cli compile -b Seeeduino:samd:seeed_wio_terminal --output-dir out <sketch>` and use `out/<sketch>.ino.elf`.
+- Embassy: use the `.elf` from `target/thumbv7em-none-eabihf/...`, linked with `FLASH ORIGIN = 0x4000` (the bootloader default).
+  If the image is linked at `0x0`, pass `$vtor=0x0` (and `--variable VECTOR_TABLE:0x0` for the test).
+
+The ELF must print on **Serial1** (SERCOM2, 40-pin header), not `Serial`: USB is not modelled, so USB `Serial` output goes nowhere.
+In Arduino use `Serial1.begin(115200)` and drop any `while (!Serial)`. For Embassy, use a SERCOM2 UART instead of RTT/defmt-rtt.
+
+## Run
+
+From the repository root, with Renode built (`./build.sh`) or installed:
+
+```
+./renode -e '$bin=@/abs/path/app.elf; i @scripts/single-node/wio_terminal.resc; start'
+```
+
+Serial1 output opens in a UART window. Use `$vtor=0x0;` before `i` for an image linked at `0x0`.
+
+Useful monitor commands:
+
+- `machine StartGdbServer 3333`, then `arm-none-eabi-gdb app.elf -ex "target remote :3333"`
+- `sysbus.gpioC.button_a Press` / `Release`, also `button_b` and `button_c`
+- 5-way switch: `sysbus.gpioD.switch_up`, `switch_left`, `switch_right`, `switch_down`, `switch_press` (same `Press` / `Release`)
+- `sysbus.gpioA.user_led State` reads LED_BUILTIN (PA15)
+
+## Test
+
+```
+./renode-test tests/platforms/wio_terminal.robot \
+    --variable ELF:/abs/path/app.elf --variable EXPECTED_LINE:"Hello"
+```
+
+The test is not listed in `tests/tests.yaml` because it needs your ELF.
+
+## Not modelled
+
+- USB: `Serial` is silent and `while (!Serial)` hangs.
+- ADC: `analogRead()` waits forever.
+- TC/TCC/RTC: `analogWrite()` and `tone()` do nothing; an Embassy time driver built on them never fires (use a SysTick-based one).
+- EIC: `attachInterrupt()` never fires.
+- LCD, accelerometer, microSD, QSPI flash, RTL8720D Wi-Fi/BLE: the SPI/I2C transfers succeed but reads return 0 and nothing is displayed.
+
+## If it hangs at boot
+
+Pause, then read the PC and see which register it polls:
+
+```
+pause
+cpu0 PC
+sysbus LogAllPeripheralsAccess true
+```
+
+Map the register address to a block (clock registers live in `samd5-clocks.py`) and extend the matching `preset(...)` line.

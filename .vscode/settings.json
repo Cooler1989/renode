@@ -1,3 +1,4 @@
 {
     "workspacePointer": "${workspaceFolder}",
+    "cmake.sourceDirectory": "/home/qxz27td/projects/my/renode/tools/external_control_client",
 }

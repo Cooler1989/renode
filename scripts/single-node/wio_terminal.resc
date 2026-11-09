@@ -1,0 +1,21 @@
+:name: Seeed Wio Terminal
+:description: Runs an Arduino or Embassy ELF on the Wio Terminal (ATSAMD51P19A). Set $bin to the ELF before including; see platforms/boards/wio_terminal.md.
+
+$name?="wio_terminal"
+using sysbus
+mach create $name
+
+machine LoadPlatformDescription @platforms/boards/wio_terminal.repl
+
+# 0x4000 when the firmware is linked behind the UF2 bootloader (Arduino and wio_terminal BSP default), 0x0 otherwise.
+$vtor?=0x4000
+
+macro reset
+"""
+    sysbus LoadELF $bin
+    cpu0 VectorTableOffset $vtor
+"""
+runMacro $reset
+
+# Serial1, the 40-pin header UART
+showAnalyzer sercom2
