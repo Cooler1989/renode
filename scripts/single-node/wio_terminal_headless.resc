@@ -1,0 +1,20 @@
+:name: Seeed Wio Terminal (headless)
+:description: Like wio_terminal.resc, but without UART windows: Serial1 (SERCOM2) goes to $uartlog. Set $bin (and $vtor, $uartlog) before including.
+
+$name?="wio_terminal"
+$vtor?=0x4000
+$uartlog?=@wio_terminal_uart.log
+
+using sysbus
+mach create $name
+
+machine LoadPlatformDescription @platforms/boards/wio_terminal.repl
+
+macro reset
+"""
+    sysbus LoadELF $bin
+    cpu0 VectorTableOffset $vtor
+"""
+runMacro $reset
+
+sercom2 CreateFileBackend $uartlog true

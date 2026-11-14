@@ -121,6 +121,7 @@ Should Report Geometry In PARAM
     Create Machine
     Register Should Be          DoubleWord  ${PARAM}  0x00060400
     ${param}=                   Execute Command  sysbus ReadDoubleWord ${PARAM}
+    ${param}=                   Evaluate  int("""${param}""".strip(), 0)
     ${pages}=                   Evaluate  ${param} & 0xFFFF
     ${page_size_code}=          Evaluate  (${param} >> 16) & 0x7
     ${smart_eeprom}=            Evaluate  (${param} >> 31) & 0x1

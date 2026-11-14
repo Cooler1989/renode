@@ -56,6 +56,30 @@ It starts erased (`0xFF`) and keeps its contents across `machine Reset`; the con
     --variable ELF:/abs/path/app.elf --variable EXPECTED_LINE:"Hello"
 ```
 
+`renode-test` needs the packages from `tests/requirements.txt`. In this checkout they are in
+`.venv` (git-ignored): `PATH=$PWD/.venv/bin:$PATH ./renode-test ...`.
+
+### rust_ot_wio firmware
+
+`tools/wio_terminal/build_rust_firmware.sh [variant...]` builds the firmware in
+`~/projects/rusty_boiler_workspace/rust_ot_wio` (override with `RUST_OT_WIO`) and copies
+each ELF to `output/wio_terminal/<variant>.elf`. Variants: `sim`
+(`boiler_controller --features boiler-simulation,log-uart`), `sim_polling` (+
+`buttons-polling`), `hw` (`log-uart`, real OpenTherm bus), `proxy_sim`, `proxy`.
+
+```
+tools/wio_terminal/build_rust_firmware.sh
+./renode-test tests/platforms/wio_terminal_rust.robot
+```
+
+Headless run without UART windows (Serial1 goes to a file):
+
+```
+./renode --disable-xwt --console --plain -e '$bin=@/abs/app.elf; $vtor=0x0; $uartlog=@/tmp/uart.log; i @scripts/single-node/wio_terminal_headless.resc; start'
+```
+
+The plan for extending the platform is in `wio_terminal_emulation_plan.md`.
+
 The test is not listed in `tests/tests.yaml` because it needs your ELF. The flash controller tests need no firmware:
 
 ```

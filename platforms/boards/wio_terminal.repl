@@ -21,7 +21,7 @@ nvmctrl: MTD.SAMD5_NVMCTRL @ sysbus 0x41004000
     flash: flash0
     IRQ -> nvic@29
     preinit:
-        include $ORIGIN/../cpus/atsamd5x/SAMD5_NVMCTRL.cs
+        include @platforms/cpus/atsamd5x/SAMD5_NVMCTRL.cs
 
 flashArray: MTD.SAMD5_FlashArray @ sysbus 0x0
     controller: nvmctrl
