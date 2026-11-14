@@ -38,15 +38,17 @@ clocks: Python.PythonPeripheral @ sysbus 0x40000800
     initable: true
     filename: "scripts/pydev/samd5-clocks.py"
 
-// PORT groups A-D; the register layout matches SAMD21
-gpioA: GPIOPort.SAMD21_GPIO @ sysbus 0x41008000
+// PORT groups A-D
+gpioA: GPIOPort.SAMD5_PORT @ sysbus 0x41008000
     15 -> user_led@0
+    preinit:
+        include @platforms/cpus/atsamd5x/SAMD5_PORT.cs
 
-gpioB: GPIOPort.SAMD21_GPIO @ sysbus 0x41008080
+gpioB: GPIOPort.SAMD5_PORT @ sysbus 0x41008080
 
-gpioC: GPIOPort.SAMD21_GPIO @ sysbus 0x41008100
+gpioC: GPIOPort.SAMD5_PORT @ sysbus 0x41008100
 
-gpioD: GPIOPort.SAMD21_GPIO @ sysbus 0x41008180
+gpioD: GPIOPort.SAMD5_PORT @ sysbus 0x41008180
 
 user_led: Miscellaneous.LED @ gpioA 15
 

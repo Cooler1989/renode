@@ -1,0 +1,126 @@
+*** Variables ***
+${SOURCE}                       ${CURDIR}/../../platforms/cpus/atsamd5x/SAMD5_PORT.cs
+${BASE}                         0x41008000
+${DIR}                          0x41008000
+${DIRSET}                       0x41008008
+${OUT}                          0x41008010
+${OUTSET}                       0x41008018
+${OUTCLR}                       0x41008014
+${IN}                           0x41008020
+${CTRL}                         0x41008024
+${WRCONFIG}                     0x41008028
+${EVCTRL}                       0x4100802C
+${PMUX0}                        0x41008030
+${PINCFG0}                      0x41008040
+
+*** Keywords ***
+Create Machine
+    ${platform}=                Catenate  SEPARATOR=${\n}
+    ...  """
+    ...  port: GPIOPort.SAMD5_PORT @ sysbus ${BASE}
+    ...  ${SPACE*4}3 -> led@0
+    ...  ${SPACE*4}preinit:
+    ...  ${SPACE*8}include '${SOURCE}'
+    ...  led: Miscellaneous.LED @ port 3
+    ...  """
+    Execute Command             mach create
+    Execute Command             machine LoadPlatformDescriptionFromString ${platform}
+    # Pin 5 high (an inverted button, released). Button events are deferred to emulated time,
+    # which does not advance here, so the tests drive the pin with OnGPIO.
+    Execute Command             sysbus.port OnGPIO 5 true
+
+Register Should Be
+    [Arguments]                 ${width}  ${address}  ${expected}
+    ${value}=                   Execute Command  sysbus Read${width} ${address}
+    Should Be Equal As Integers  ${value}  ${expected}
+
+Set Register
+    [Arguments]                 ${width}  ${address}  ${value}
+    Execute Command             sysbus Write${width} ${address} ${value}
+
+In Bit Should Be
+    [Arguments]                 ${pin}  ${expected}
+    ${value}=                   Execute Command  sysbus ReadDoubleWord ${IN}
+    ${bit}=                     Evaluate  (int("""${value}""".strip(), 0) >> ${pin}) & 1
+    Should Be Equal As Integers  ${bit}  ${expected}
+
+*** Test Cases ***
+Should Have Reset Values
+    Create Machine
+    Register Should Be          DoubleWord  ${DIR}  0
+    Register Should Be          DoubleWord  ${OUT}  0
+    Register Should Be          DoubleWord  ${IN}  0
+    Register Should Be          Byte  ${PINCFG0}  0x40
+    Register Should Be          Byte  ${PMUX0}  0
+
+Should Drive Output Pin
+    Create Machine
+    Set Register                DoubleWord  ${DIRSET}  0x8
+    Set Register                DoubleWord  ${OUTSET}  0x8
+    ${state}=                   Execute Command  sysbus.port.led State
+    Should Contain              ${state}  True
+    Set Register                DoubleWord  ${OUTCLR}  0x8
+    ${state}=                   Execute Command  sysbus.port.led State
+    Should Contain              ${state}  False
+
+Should Not Sample Input Without INEN Or PMUXEN
+    Create Machine
+    # button released = high (inverted button)
+    In Bit Should Be            5  0
+
+Should Sample Input With INEN
+    Create Machine
+    Set Register                Byte  0x41008045  0x02
+    In Bit Should Be            5  1
+    Execute Command             sysbus.port OnGPIO 5 false
+    In Bit Should Be            5  0
+
+Should Sample Input Of Peripheral Pin Configured Through WRCONFIG
+    Create Machine
+    # WRPINCFG | WRPMUX | PMUX=0 | PULLEN | PMUXEN, pin 5 (no INEN), as atsamd-hal into_pull_up_interrupt
+    Set Register                DoubleWord  ${WRCONFIG}  0x50050020
+    Register Should Be          Byte  0x41008045  0x05
+    In Bit Should Be            5  1
+    Execute Command             sysbus.port OnGPIO 5 false
+    In Bit Should Be            5  0
+    Execute Command             sysbus.port OnGPIO 5 true
+    In Bit Should Be            5  1
+
+Should Write PMUX Through WRCONFIG Upper Half
+    Create Machine
+    # HWSEL | WRPINCFG | WRPMUX | PMUX=E (4) | PMUXEN, pin 17
+    Set Register                DoubleWord  ${WRCONFIG}  0xD4010002
+    Register Should Be          Byte  0x41008051  0x01
+    Register Should Be          Byte  0x41008038  0x40
+    Register Should Be          DoubleWord  ${WRCONFIG}  0
+
+Should Ignore Narrow WRCONFIG Writes
+    Create Machine
+    Set Register                Word  ${WRCONFIG}  0x0020
+    Set Register                Word  0x4100802A  0x5005
+    Register Should Be          Byte  0x41008045  0x40
+
+Should Read Pull Direction Of Undriven Input
+    Create Machine
+    # pin 7: input, INEN | PULLEN, OUT = 1 -> pull-up
+    Set Register                Byte  0x41008047  0x06
+    In Bit Should Be            7  0
+    Set Register                DoubleWord  ${OUTSET}  0x80
+    In Bit Should Be            7  1
+
+Should Read Back Output Level With INEN
+    Create Machine
+    Set Register                Byte  0x41008043  0x02
+    Set Register                DoubleWord  ${DIRSET}  0x8
+    In Bit Should Be            3  0
+    Set Register                DoubleWord  ${OUTSET}  0x8
+    In Bit Should Be            3  1
+
+Should Store PMUX CTRL And EVCTRL
+    Create Machine
+    Set Register                Byte  ${PMUX0}  0x5A
+    Register Should Be          Byte  ${PMUX0}  0x5A
+    Set Register                DoubleWord  ${CTRL}  0x000000FF
+    Register Should Be          DoubleWord  ${CTRL}  0x000000FF
+    Set Register                DoubleWord  ${EVCTRL}  0x00000081
+    Register Should Be          DoubleWord  ${EVCTRL}  0x00000081

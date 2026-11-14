@@ -33,6 +33,16 @@ Controller Should Talk To Simulated Boiler
     Create Wio Machine        sim
     Wait For Line On Uart     HEAT ctrl: CH setpoint sent  timeout=10
 
+Buttons Should Not Report Phantom Presses
+    Create Wio Machine        sim
+    Wait For Line On Uart     Boiler controller started  timeout=5
+    Should Not Be On Uart     from LocalUi  timeout=3
+
+Polled Buttons Should Not Report Phantom Presses
+    Create Wio Machine        sim_polling
+    Wait For Line On Uart     Boiler controller started  timeout=5
+    Should Not Be On Uart     from LocalUi  timeout=3
+
 Polled Joystick Should Change CH Setpoint
     Create Wio Machine        sim_polling
     Wait For Line On Uart     Boiler controller started  timeout=5

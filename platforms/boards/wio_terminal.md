@@ -6,11 +6,15 @@ Runs an Arduino (Seeed SAMD core) or Embassy ELF for the Wio Terminal (ATSAMD51P
 |---|---|
 | `platforms/boards/wio_terminal.repl` | Board: core, SysTick, flash and NVMCTRL, PORT, LED, buttons, UARTs |
 | `platforms/cpus/atsamd5x/SAMD5_NVMCTRL.cs` | Flash controller and flash array model, compiled when the platform is loaded |
+| `platforms/cpus/atsamd5x/SAMD5_PORT.cs` | PORT group model (SAM D5x layout, PINCFG/PMUX/WRCONFIG) |
 | `scripts/pydev/samd5-clocks.py` | Makes clock/oscillator status registers report ready, so clock init does not spin |
 | `scripts/pydev/samd5-sercom-sink.py` | SPI/I2C SERCOMs: transfers complete at once, data is discarded |
 | `scripts/single-node/wio_terminal.resc` | Loads the board and your ELF |
 | `tests/platforms/wio_terminal.robot` | Smoke test: waits for a line on Serial1 |
 | `tests/peripherals/SAMD5_NVMCTRL.robot` | Flash controller tests (listed in `tests/tests.yaml`) |
+| `tests/peripherals/SAMD5_PORT.robot` | PORT tests (listed in `tests/tests.yaml`) |
+| `tests/platforms/wio_terminal_rust.robot` | rust_ot_wio firmware tests (needs `tools/wio_terminal/build_rust_firmware.sh`) |
+| `tools/wio_terminal/run_tests.sh` | Runs all of the above Wio Terminal tests |
 
 ## Build the firmware
 
@@ -37,6 +41,20 @@ Useful monitor commands:
 - `sysbus.gpioC.button_a Press` / `Release`, also `button_b` and `button_c`
 - 5-way switch: `sysbus.gpioD.switch_up`, `switch_left`, `switch_right`, `switch_down`, `switch_press` (same `Press` / `Release`)
 - `sysbus.gpioA.user_led State` reads LED_BUILTIN (PA15)
+
+## PORT
+
+`SAMD5_PORT` replaces the upstream `SAMD21_GPIO`, whose register map is the SAM D21 one (no PMUX
+at `0x30`) and which ignored `PMUXEN`/`PULLEN`.
+
+- `IN` reports a pin when `PINCFG.INEN` **or** `PINCFG.PMUXEN` is set. The datasheet names only
+  `INEN`; the `PMUXEN` case is an assumption taken from firmware that reads `IN` on EIC-muxed
+  button pins and works on the board (rust_ot_wio `platform::buttons`).
+- An input nothing is connected to reads its pull direction (`PULLEN` and `OUT`), so e.g. an
+  unconnected pull-up input reads high. An output pin with `INEN` reads back `OUT`.
+- `WRCONFIG` updates `PINCFG`/`PMUX`; 8/16-bit writes to it are ignored, it reads as zero.
+- `EVCTRL` and `CTRL.SAMPLING` are stored only. Other models can query a pin's function with
+  `IsPeripheralFunction(pin, out function)`.
 
 ## Flash
 
