@@ -13,7 +13,7 @@ machine LoadPlatformDescription @platforms/boards/wio_terminal_usbtap.repl
 
 sysbus LoadELF $bin
 cpu0 VectorTableOffset $vtor
-usbSerialTap AttachToSymbol $usbwrite
+usbSerialTap AttachToSymbol $bin $usbwrite
 
 showAnalyzer usbSerialTap
 showAnalyzer sercom2

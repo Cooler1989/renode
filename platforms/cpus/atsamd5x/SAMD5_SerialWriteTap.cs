@@ -1,8 +1,14 @@
 using System;
+using System.Linq;
 
+using Antmicro.Migrant;
 using Antmicro.Renode.Core;
+using Antmicro.Renode.Exceptions;
 using Antmicro.Renode.Logging;
 using Antmicro.Renode.Peripherals.CPU;
+using Antmicro.Renode.Utilities;
+
+using ELFSharp.ELF.Sections;
 
 namespace Antmicro.Renode.Peripherals.UART
 {
@@ -12,9 +18,9 @@ namespace Antmicro.Renode.Peripherals.UART
     // modelled (the Arduino core's USB CDC `SerialUSB`) can be shown with showAnalyzer or checked with a
     // terminal tester. Registers are read on function entry (AAPCS: R0 = this, R1 = buffer, R2 = size).
     //
-    //   usbSerialTap: UART.SAMD5_SerialWriteTap @ none
+    //   usbSerialTap: UART.SAMD5_SerialWriteTap @ sysbus
     //       cpu: cpu0
-    //   (after LoadELF) usbSerialTap AttachToSymbol "_ZN7Serial_5writeEPKhj"
+    //   (after LoadELF) usbSerialTap AttachToSymbol $bin "_ZN7Serial_5writeEPKhj"
     public class SAMD5_SerialWriteTap : IUART
     {
         public SAMD5_SerialWriteTap(IMachine machine, ICpuSupportingGdb cpu)
@@ -23,10 +29,19 @@ namespace Antmicro.Renode.Peripherals.UART
             this.cpu = cpu;
         }
 
-        public void AttachToSymbol(string symbol, int bufferRegister = 1, int lengthRegister = 2)
+        // Takes the linker (mangled) name and looks it up in the ELF itself: the symbols LoadELF gives to the
+        // system bus are demangled without argument types, so overloads of write() cannot be told apart there.
+        public void AttachToSymbol(ReadFilePath elfFile, string symbol, int bufferRegister = 1, int lengthRegister = 2)
         {
-            var address = machine.SystemBus.GetSymbolAddress(symbol);
-            AttachToAddress(address, bufferRegister, lengthRegister);
+            using(var elf = ELFUtils.LoadELF(elfFile))
+            {
+                var entry = elf.Sections.OfType<SymbolTable<uint>>().SelectMany(x => x.Entries).FirstOrDefault(x => x.Name == symbol);
+                if(entry == null)
+                {
+                    throw new RecoverableException($"No symbol '{symbol}' in {elfFile}");
+                }
+                AttachToAddress(entry.Value, bufferRegister, lengthRegister);
+            }
         }
 
         public void AttachToAddress(ulong address, int bufferRegister = 1, int lengthRegister = 2)

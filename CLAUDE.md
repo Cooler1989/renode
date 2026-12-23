@@ -110,10 +110,9 @@ boot and clock bring-up, button-driven logic, and firmware built with a simulate
 Milestones M0 (harness) and M1 (PORT) of the plan are done. M2 (stubs) is in, with these
 parts still open:
 
-- `SAMD5_SerialWriteTap.cs` does not compile (`Transient` and `GetSymbolAddress` are not
-  found), so `wio_terminal_usbtap.repl` and `wio_terminal_cpp.resc` fail to load.
-- The C++ firmware gets through start-up to its TC4/DMAC set-up on `wio_terminal.repl`, but
-  a 3 s emulated run did not finish in 45 s of real time. The cause is not known.
+- The C++ firmware boots with `wio_terminal_cpp.resc` and its SerialUSB log shows through the
+  tap, but it runs far slower than real time (about 28 s per emulated second), so keep runs
+  short. The cause is not known.
 - `tests/platforms/wio_terminal_cpp.robot` and the "C++ firmware status" section of
   `wio_terminal.md` do not exist yet.
 
