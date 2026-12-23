@@ -29,6 +29,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `platforms/boards/wio_terminal_usbtap.repl` | the board plus the SerialUSB tap (see "Status") |
 | `platforms/cpus/atsamd5x/SAMD5_NVMCTRL.cs` | flash controller + flash array model |
 | `platforms/cpus/atsamd5x/SAMD5_PORT.cs` | PORT group model (PINCFG, PMUX, WRCONFIG) |
+| `platforms/cpus/atsamd5x/SAMD5_EIC.cs` | external interrupt controller: edge/level sense, 16 interrupt lines, event outputs |
 | `platforms/cpus/atsamd5x/SAMD5_Stub.cs` | register-file stub used for every block that is not modelled |
 | `platforms/cpus/atsamd5x/SAMD5_SerialWriteTap.cs` | debugging aid: shows SerialUSB output by hooking the firmware's write function |
 | `scripts/pydev/samd5-clocks.py` | makes clock/oscillator status registers report ready; `RCAUSE` = power-on reset |
@@ -36,7 +37,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `scripts/single-node/wio_terminal.resc` | loads the board and an ELF, Serial1 in a UART window |
 | `scripts/single-node/wio_terminal_headless.resc` | same without windows, Serial1 goes to `$uartlog` |
 | `scripts/single-node/wio_terminal_cpp.resc` | C++ firmware with the SerialUSB tap |
-| `tests/peripherals/SAMD5_NVMCTRL.robot`, `SAMD5_PORT.robot` | peripheral tests, no firmware needed (listed in `tests/tests.yaml`) |
+| `tests/peripherals/SAMD5_*.robot` | peripheral tests, no firmware needed (listed in `tests/tests.yaml`) |
 | `tests/platforms/wio_terminal_rust*.robot` | `rust_ot_wio` tests (need the built ELFs), one file per topic so they run in parallel; shared keywords in `tests/platforms/wio_terminal_common/` |
 | `tests/platforms/wio_terminal.robot` | smoke test: waits for a line on Serial1 (needs your ELF) |
 | `tools/wio_terminal/build_rust_firmware.sh` | builds the `rust_ot_wio` variants into `output/wio_terminal/<variant>.elf` |
@@ -81,7 +82,7 @@ listed in `platforms/boards/wio_terminal.md`. `renode-test` needs the Python pac
 ## What the model can and cannot do
 
 Modelled: Cortex-M4F core, SysTick, 512 KiB flash through NVMCTRL (page/quadword writes,
-block erase, region locks), PORT with pin configuration and peripheral muxing, the user
+block erase, region locks), PORT with pin configuration and peripheral muxing, EIC, the user
 LED, three top buttons and the 5-way switch, SERCOM UARTs.
 
 **Not modelled** — this decides what firmware is worth running here. Unmodelled on-chip blocks
@@ -89,10 +90,9 @@ are `SAMD5_Stub` register files: accesses succeed, ready/sync bits look ready, t
 to each offset is logged as `Not modelled: ...`, and nothing counts, transfers or raises an
 interrupt.
 
-- TC/TCC/RTC timers, EIC, EVSYS and DMAC. The OpenTherm bus drivers of both firmwares (timer
+- TC/TCC/RTC timers, EVSYS and DMAC. The OpenTherm bus drivers of both firmwares (timer
   capture + DMA, EIC → EVSYS routing) therefore cannot run; an Embassy time driver built
-  on a TC never fires — use a SysTick-based one. Buttons read through the EIC never
-  respond; build with `buttons-polling` to use them.
+  on a TC never fires — use a SysTick-based one.
 - WDT never fires.
 - USB. The bus never attaches, so USB serial output is silent and `while (!Serial)` hangs.
   Firmware must log on **Serial1 / SERCOM2 UART** (for `rust_ot_wio`, the `log-uart` sink
@@ -108,7 +108,7 @@ boot and clock bring-up, button-driven logic, and firmware built with a simulate
 
 ## Status
 
-Milestones M0 (harness) and M1 (PORT) of the plan are done. M2 (stubs) is in, with these
+Milestones M0 (harness), M1 (PORT) and M5 (EIC) of the plan are done. M2 (stubs) is in, with these
 parts still open:
 
 - The C++ firmware boots with `wio_terminal_cpp.resc` and its SerialUSB log shows through the

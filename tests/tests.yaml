@@ -292,6 +292,7 @@
 - tests/platforms/ramn-terminal.robot
 - tests/peripherals/ST7789.robot
 - tests/peripherals/SAMD5_NVMCTRL.robot
+- tests/peripherals/SAMD5_EIC.robot
 - tests/peripherals/SAMD5_PORT.robot
 - tests/tools/renode-test.robot
 

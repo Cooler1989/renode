@@ -7,6 +7,7 @@ Runs an Arduino (Seeed SAMD core) or Embassy ELF for the Wio Terminal (ATSAMD51P
 | `platforms/boards/wio_terminal.repl` | Board: core, SysTick, flash and NVMCTRL, PORT, LED, buttons, UARTs |
 | `platforms/cpus/atsamd5x/SAMD5_NVMCTRL.cs` | Flash controller and flash array model, compiled when the platform is loaded |
 | `platforms/cpus/atsamd5x/SAMD5_PORT.cs` | PORT group model (SAM D5x layout, PINCFG/PMUX/WRCONFIG) |
+| `platforms/cpus/atsamd5x/SAMD5_EIC.cs` | External interrupt controller |
 | `scripts/pydev/samd5-clocks.py` | Makes clock/oscillator status registers report ready, so clock init does not spin |
 | `scripts/pydev/samd5-sercom-sink.py` | SPI/I2C SERCOMs: transfers complete at once, data is discarded |
 | `scripts/single-node/wio_terminal.resc` | Loads the board and your ELF |
@@ -55,6 +56,17 @@ at `0x30`) and which ignored `PMUXEN`/`PULLEN`.
 - `WRCONFIG` updates `PINCFG`/`PMUX`; 8/16-bit writes to it are ignored, it reads as zero.
 - `EVCTRL` and `CTRL.SAMPLING` are stored only. Other models can query a pin's function with
   `IsPeripheralFunction(pin, out function)`.
+
+## EIC
+
+`SAMD5_EIC` detects edges and levels on EXTINT0-15 and drives NVIC lines 12-27. Its event outputs
+(GPIO outputs 16-31) go to the event system: with a level sense the output follows the condition,
+with an edge sense it is a pulse.
+
+- Pads are wired to lines in `wio_terminal.repl`; the PORT function is not checked. Lines in use: 3, 4, 5, 7,
+  10 (5-way switch) and 11, 12 (buttons B and C). Button A (PC26) shares line 10 with PD20 and reaches only `PORT.IN`.
+- Detection is immediate. Filter, debouncer and asynchronous mode are stored only, so glitches are not
+  rejected. NMI is not modelled.
 
 ## Flash
 
@@ -109,7 +121,6 @@ The test is not listed in `tests/tests.yaml` because it needs your ELF. The flas
 - USB: `Serial` is silent and `while (!Serial)` hangs.
 - ADC: `analogRead()` waits forever.
 - TC/TCC/RTC: `analogWrite()` and `tone()` do nothing; an Embassy time driver built on them never fires (use a SysTick-based one).
-- EIC: `attachInterrupt()` never fires.
 - LCD, accelerometer, microSD, QSPI flash, RTL8720D Wi-Fi/BLE: the SPI/I2C transfers succeed but reads return 0 and nothing is displayed.
 
 ## If it hangs at boot

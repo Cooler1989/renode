@@ -52,6 +52,28 @@ gpioC: GPIOPort.SAMD5_PORT @ sysbus 0x41008100
 
 gpioD: GPIOPort.SAMD5_PORT @ sysbus 0x41008180
 
+// EIC: EXTINT0-15 on outputs 0-15, event outputs (to EVSYS) on 16-31. The pads that reach it are wired at their source:
+// buttons below (PD08 3, PD09 4, PD10 5, PD12 7, PD20 10, PC27 11, PC28 12; PC26 shares line 10 and is not wired).
+eic: IRQControllers.SAMD5_EIC @ sysbus 0x40002800
+    0 -> nvic@12
+    1 -> nvic@13
+    2 -> nvic@14
+    3 -> nvic@15
+    4 -> nvic@16
+    5 -> nvic@17
+    6 -> nvic@18
+    7 -> nvic@19
+    8 -> nvic@20
+    9 -> nvic@21
+    10 -> nvic@22
+    11 -> nvic@23
+    12 -> nvic@24
+    13 -> nvic@25
+    14 -> nvic@26
+    15 -> nvic@27
+    preinit:
+        include @platforms/cpus/atsamd5x/SAMD5_EIC.cs
+
 user_led: Miscellaneous.LED @ gpioA 15
 
 button_a: Miscellaneous.Button @ gpioC 26
@@ -60,31 +82,31 @@ button_a: Miscellaneous.Button @ gpioC 26
 
 button_b: Miscellaneous.Button @ gpioC 27
     invert: true
-    -> gpioC@27
+    -> gpioC@27 | eic@11
 
 button_c: Miscellaneous.Button @ gpioC 28
     invert: true
-    -> gpioC@28
+    -> gpioC@28 | eic@12
 
 switch_up: Miscellaneous.Button @ gpioD 20
     invert: true
-    -> gpioD@20
+    -> gpioD@20 | eic@10
 
 switch_left: Miscellaneous.Button @ gpioD 12
     invert: true
-    -> gpioD@12
+    -> gpioD@12 | eic@7
 
 switch_right: Miscellaneous.Button @ gpioD 9
     invert: true
-    -> gpioD@9
+    -> gpioD@9 | eic@4
 
 switch_down: Miscellaneous.Button @ gpioD 8
     invert: true
-    -> gpioD@8
+    -> gpioD@8 | eic@3
 
 switch_press: Miscellaneous.Button @ gpioD 10
     invert: true
-    -> gpioD@10
+    -> gpioD@10 | eic@5
 
 // SPI1, RTL8720D SPI
 sercom0: Python.PythonPeripheral @ sysbus 0x40003000
@@ -153,11 +175,6 @@ wdt: Miscellaneous.SAMD5_Stub @ sysbus 0x40002000
 
 // RTC (stub)
 rtc: Miscellaneous.SAMD5_Stub @ sysbus 0x40002400
-    size: 0x400
-    selfClearing: "0x0=0x01"
-
-// EIC (stub): no edge detection, no interrupts
-eic: Miscellaneous.SAMD5_Stub @ sysbus 0x40002800
     size: 0x400
     selfClearing: "0x0=0x01"
 
