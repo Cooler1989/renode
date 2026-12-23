@@ -1,0 +1,19 @@
+:name: Seeed Wio Terminal, Arduino firmware with USB serial tap
+:description: Loads an Arduino (Seeed SAMD core) ELF and shows its SerialUSB output through a write hook (USB itself is not modelled). Set $bin before including.
+
+$name?="wio_terminal"
+$vtor?=0x0
+# Arduino core: size_t Serial_::write(const uint8_t *buffer, size_t size)
+$usbwrite?="_ZN7Serial_5writeEPKhj"
+
+using sysbus
+mach create $name
+
+machine LoadPlatformDescription @platforms/boards/wio_terminal_usbtap.repl
+
+sysbus LoadELF $bin
+cpu0 VectorTableOffset $vtor
+usbSerialTap AttachToSymbol $usbwrite
+
+showAnalyzer usbSerialTap
+showAnalyzer sercom2

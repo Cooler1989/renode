@@ -1,4 +1,4 @@
-# Register file for SAMD5x MCLK/OSCCTRL/OSC32KCTRL/SUPC/GCLK (0x40000800-0x40001FFF); reports every clock as ready.
+# Register file for SAMD5x MCLK/RSTC/OSCCTRL/OSC32KCTRL/SUPC/GCLK (0x40000800-0x40001FFF); reports every clock as ready.
 if request.IsInit:
     base = 0x40000800
     mem = {}
@@ -9,6 +9,7 @@ if request.IsInit:
             fixed[address + i] = (value >> (8 * i)) & 0xFF
 
     preset(0x40000803, 0x01, 1)          # MCLK.INTFLAG.CKRDY
+    preset(0x40000C00, 0x01, 1)          # RSTC.RCAUSE = POR
     preset(0x40001010, 0x00000D03, 4)    # OSCCTRL.STATUS: XOSCRDY0/1, DFLLRDY, DFLLLCKF, DFLLLCKC
     preset(0x4000102C, 0x00, 1)          # OSCCTRL.DFLLSYNC
     preset(0x40001040, 0x03, 1)          # OSCCTRL.DPLL[0].DPLLSTATUS: LOCK | CLKRDY

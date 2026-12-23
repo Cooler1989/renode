@@ -1,0 +1,8 @@
+// Wio Terminal plus a tap that shows the Arduino core's SerialUSB output (USB is not modelled).
+// After LoadELF: usbSerialTap AttachToSymbol "_ZN7Serial_5writeEPKhj"
+using "./wio_terminal.repl"
+
+usbSerialTap: UART.SAMD5_SerialWriteTap @ none
+    cpu: cpu0
+    preinit:
+        include @platforms/cpus/atsamd5x/SAMD5_SerialWriteTap.cs

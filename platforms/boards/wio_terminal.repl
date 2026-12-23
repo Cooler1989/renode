@@ -10,6 +10,8 @@ cpu0: CPU.CortexM @ sysbus
 nvic: IRQControllers.NVIC @ sysbus 0xE000E000
     -> cpu0@0
     systickFrequency: 120000000
+    // SAM D5x implements 3 priority bits (__NVIC_PRIO_BITS = 3)
+    priorityMask: 0xE0
 
 // Main flash: 512 KB, erased (0xFF) until firmware is loaded. CPU writes to it reach the NVMCTRL page buffer,
 // loaders (LoadELF, LoadBinary) write the cells directly.
@@ -32,7 +34,7 @@ sram0: Memory.MappedMemory @ sysbus 0x20000000
 dwt: Miscellaneous.DWT @ sysbus 0xE0001000
     frequency: 120000000
 
-// MCLK, OSCCTRL, OSC32KCTRL, SUPC and GCLK
+// MCLK, RSTC, OSCCTRL, OSC32KCTRL, SUPC and GCLK
 clocks: Python.PythonPeripheral @ sysbus 0x40000800
     size: 0x1800
     initable: true
@@ -127,3 +129,212 @@ sercom7: Python.PythonPeripheral @ sysbus 0x43000C00
     size: 0x100
     initable: true
     filename: "scripts/pydev/samd5-sercom-sink.py"
+
+// ---- Blocks that are not modelled: register-file stubs, see SAMD5_Stub.cs ----
+
+// NVM software calibration, serial number and user row area: reads 0xFF (erased fuses mean "use defaults")
+nvmCalibration: Memory.ArrayMemory @ sysbus 0x00800000
+    size: 0x8000
+    initialValue: 0xFF
+
+// PAC (stub)
+pac: Miscellaneous.SAMD5_Stub @ sysbus 0x40000000
+    size: 0x400
+    preinit:
+        include @platforms/cpus/atsamd5x/SAMD5_Stub.cs
+
+// PM (stub)
+pm: Miscellaneous.SAMD5_Stub @ sysbus 0x40000400
+    size: 0x400
+
+// WDT (stub): never fires
+wdt: Miscellaneous.SAMD5_Stub @ sysbus 0x40002000
+    size: 0x400
+
+// RTC (stub)
+rtc: Miscellaneous.SAMD5_Stub @ sysbus 0x40002400
+    size: 0x400
+    selfClearing: "0x0=0x01"
+
+// EIC (stub): no edge detection, no interrupts
+eic: Miscellaneous.SAMD5_Stub @ sysbus 0x40002800
+    size: 0x400
+    selfClearing: "0x0=0x01"
+
+// FREQM (stub)
+freqm: Miscellaneous.SAMD5_Stub @ sysbus 0x40002C00
+    size: 0x400
+    selfClearing: "0x0=0x01"
+
+// TC0 (stub): does not count; STATUS.STOP = 1 after reset
+tc0: Miscellaneous.SAMD5_Stub @ sysbus 0x40003800
+    size: 0x400
+    resetValues: "0x0B=0x01"
+    selfClearing: "0x0=0x01"
+
+// TC1 (stub): does not count; STATUS.STOP = 1 after reset
+tc1: Miscellaneous.SAMD5_Stub @ sysbus 0x40003C00
+    size: 0x400
+    resetValues: "0x0B=0x01"
+    selfClearing: "0x0=0x01"
+
+// TC2 (stub): does not count; STATUS.STOP = 1 after reset
+tc2: Miscellaneous.SAMD5_Stub @ sysbus 0x4101A000
+    size: 0x400
+    resetValues: "0x0B=0x01"
+    selfClearing: "0x0=0x01"
+
+// TC3 (stub): does not count; STATUS.STOP = 1 after reset
+tc3: Miscellaneous.SAMD5_Stub @ sysbus 0x4101C000
+    size: 0x400
+    resetValues: "0x0B=0x01"
+    selfClearing: "0x0=0x01"
+
+// TC4 (stub): does not count; STATUS.STOP = 1 after reset
+tc4: Miscellaneous.SAMD5_Stub @ sysbus 0x42001400
+    size: 0x400
+    resetValues: "0x0B=0x01"
+    selfClearing: "0x0=0x01"
+
+// TC5 (stub): does not count; STATUS.STOP = 1 after reset
+tc5: Miscellaneous.SAMD5_Stub @ sysbus 0x42001800
+    size: 0x400
+    resetValues: "0x0B=0x01"
+    selfClearing: "0x0=0x01"
+
+// TC6 (stub): does not count; STATUS.STOP = 1 after reset
+tc6: Miscellaneous.SAMD5_Stub @ sysbus 0x43001400
+    size: 0x400
+    resetValues: "0x0B=0x01"
+    selfClearing: "0x0=0x01"
+
+// TC7 (stub): does not count; STATUS.STOP = 1 after reset
+tc7: Miscellaneous.SAMD5_Stub @ sysbus 0x43001800
+    size: 0x400
+    resetValues: "0x0B=0x01"
+    selfClearing: "0x0=0x01"
+
+// TCC0 (stub)
+tcc0: Miscellaneous.SAMD5_Stub @ sysbus 0x41016000
+    size: 0x400
+    selfClearing: "0x0=0x01"
+
+// TCC1 (stub)
+tcc1: Miscellaneous.SAMD5_Stub @ sysbus 0x41018000
+    size: 0x400
+    selfClearing: "0x0=0x01"
+
+// TCC2 (stub)
+tcc2: Miscellaneous.SAMD5_Stub @ sysbus 0x42000C00
+    size: 0x400
+    selfClearing: "0x0=0x01"
+
+// TCC3 (stub)
+tcc3: Miscellaneous.SAMD5_Stub @ sysbus 0x42001000
+    size: 0x400
+    selfClearing: "0x0=0x01"
+
+// TCC4 (stub)
+tcc4: Miscellaneous.SAMD5_Stub @ sysbus 0x43001000
+    size: 0x400
+    selfClearing: "0x0=0x01"
+
+// USB (stub): the bus never attaches
+usb: Miscellaneous.SAMD5_Stub @ sysbus 0x41000000
+    size: 0x400
+    selfClearing: "0x0=0x01"
+
+// DSU (stub): STATUSB.PROT = 0
+dsu: Miscellaneous.SAMD5_Stub @ sysbus 0x41002000
+    size: 0x2000
+
+// CMCC cache controller (stub)
+cmcc: Miscellaneous.SAMD5_Stub @ sysbus 0x41006000
+    size: 0x400
+
+// DMAC (stub): no transfers
+dmac: Miscellaneous.SAMD5_Stub @ sysbus 0x4100A000
+    size: 0x400
+    selfClearing: "0x0=0x01,0x40=0x01,0x50=0x01,0x60=0x01,0x70=0x01,0x80=0x01,0x90=0x01,0xA0=0x01,0xB0=0x01,0xC0=0x01,0xD0=0x01,0xE0=0x01,0xF0=0x01,0x100=0x01,0x110=0x01,0x120=0x01,0x130=0x01,0x140=0x01,0x150=0x01,0x160=0x01,0x170=0x01,0x180=0x01,0x190=0x01,0x1A0=0x01,0x1B0=0x01,0x1C0=0x01,0x1D0=0x01,0x1E0=0x01,0x1F0=0x01,0x200=0x01,0x210=0x01,0x220=0x01,0x230=0x01"
+
+// HMATRIX (stub)
+hmatrix: Miscellaneous.SAMD5_Stub @ sysbus 0x4100C000
+    size: 0x400
+
+// EVSYS (stub): no event routing
+evsys: Miscellaneous.SAMD5_Stub @ sysbus 0x4100E000
+    size: 0x400
+    selfClearing: "0x0=0x01"
+
+// RAMECC (stub)
+ramecc: Miscellaneous.SAMD5_Stub @ sysbus 0x41020000
+    size: 0x400
+
+// PDEC (stub)
+pdec: Miscellaneous.SAMD5_Stub @ sysbus 0x42001C00
+    size: 0x400
+    selfClearing: "0x0=0x01"
+
+// AC (stub)
+ac: Miscellaneous.SAMD5_Stub @ sysbus 0x42002000
+    size: 0x400
+    selfClearing: "0x0=0x01"
+
+// AES (stub)
+aes: Miscellaneous.SAMD5_Stub @ sysbus 0x42002400
+    size: 0x400
+    selfClearing: "0x0=0x01"
+
+// TRNG (stub): INTFLAG.DATARDY = 1, DATA = 0
+trng: Miscellaneous.SAMD5_Stub @ sysbus 0x42002800
+    size: 0x400
+    fixedValues: "0x0A=0x01"
+
+// ICM (stub)
+icm: Miscellaneous.SAMD5_Stub @ sysbus 0x42002C00
+    size: 0x400
+
+// QSPI (stub): no flash attached
+qspi: Miscellaneous.SAMD5_Stub @ sysbus 0x42003400
+    size: 0x400
+    selfClearing: "0x0=0x01"
+
+// CCL (stub)
+ccl: Miscellaneous.SAMD5_Stub @ sysbus 0x42003800
+    size: 0x400
+    selfClearing: "0x0=0x01"
+
+// ADC0 (stub): INTFLAG.RESRDY = 1, RESULT = 0
+adc0: Miscellaneous.SAMD5_Stub @ sysbus 0x43001C00
+    size: 0x400
+    fixedValues: "0x2E=0x01"
+    selfClearing: "0x0=0x01"
+
+// ADC1 (stub): INTFLAG.RESRDY = 1, RESULT = 0
+adc1: Miscellaneous.SAMD5_Stub @ sysbus 0x43002000
+    size: 0x400
+    fixedValues: "0x2E=0x01"
+    selfClearing: "0x0=0x01"
+
+// DAC (stub): STATUS.READY0/1 = 1
+dac: Miscellaneous.SAMD5_Stub @ sysbus 0x43002400
+    size: 0x400
+    fixedValues: "0x07=0x03"
+    selfClearing: "0x0=0x01"
+
+// I2S (stub)
+i2s: Miscellaneous.SAMD5_Stub @ sysbus 0x43002800
+    size: 0x400
+    selfClearing: "0x0=0x01"
+
+// PCC (stub)
+pcc: Miscellaneous.SAMD5_Stub @ sysbus 0x43002C00
+    size: 0x400
+
+// SDHC0 (stub)
+sdhc0: Miscellaneous.SAMD5_Stub @ sysbus 0x45000000
+    size: 0x400
+
+// SDHC1 (stub)
+sdhc1: Miscellaneous.SAMD5_Stub @ sysbus 0x46000000
+    size: 0x400
