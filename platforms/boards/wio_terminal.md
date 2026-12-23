@@ -8,6 +8,7 @@ Runs an Arduino (Seeed SAMD core) or Embassy ELF for the Wio Terminal (ATSAMD51P
 | `platforms/cpus/atsamd5x/SAMD5_NVMCTRL.cs` | Flash controller and flash array model, compiled when the platform is loaded |
 | `platforms/cpus/atsamd5x/SAMD5_PORT.cs` | PORT group model (SAM D5x layout, PINCFG/PMUX/WRCONFIG) |
 | `platforms/cpus/atsamd5x/SAMD5_EIC.cs` | External interrupt controller |
+| `platforms/cpus/atsamd5x/SAMD5_TC.cs` | Timer/counter TC0-TC7 |
 | `scripts/pydev/samd5-clocks.py` | Makes clock/oscillator status registers report ready, so clock init does not spin |
 | `scripts/pydev/samd5-sercom-sink.py` | SPI/I2C SERCOMs: transfers complete at once, data is discarded |
 | `scripts/single-node/wio_terminal.resc` | Loads the board and your ELF |
@@ -54,6 +55,8 @@ at `0x30`) and which ignored `PMUXEN`/`PULLEN`.
 - An input nothing is connected to reads its pull direction (`PULLEN` and `OUT`), so e.g. an
   unconnected pull-up input reads high. An output pin with `INEN` reads back `OUT`.
 - `WRCONFIG` updates `PINCFG`/`PMUX`; 8/16-bit writes to it are ignored, it reads as zero.
+- The GPIO outputs are the pad levels the chip drives: `OUT` for an output, the TC waveform output for a pin
+  muxed to function E (GPIO inputs 32-63), the pull direction for an input with `PULLEN`, else low.
 - `EVCTRL` and `CTRL.SAMPLING` are stored only. Other models can query a pin's function with
   `IsPeripheralFunction(pin, out function)`.
 
@@ -67,6 +70,20 @@ with an edge sense it is a pulse.
   10 (5-way switch) and 11, 12 (buttons B and C). Button A (PC26) shares line 10 with PD20 and reaches only `PORT.IN`.
 - Detection is immediate. Filter, debouncer and asynchronous mode are stored only, so glitches are not
   rejected. NMI is not modelled.
+
+## TC
+
+`SAMD5_TC` models TC0-TC7 in 8, 16 and 32-bit mode: prescaler, up/down counting, one-shot, compare with
+double buffering, NFRQ/MFRQ/NPWM/MPWM outputs with `DRVCTRL` inversion, capture on the `WO[x]` pads and on
+the event input (time stamp, PPW, PWP, PW). The clock is a constructor parameter (120 MHz), GCLK settings are ignored.
+The decisions taken where the datasheet is ambiguous are listed at the top of the file; the important ones:
+
+- `STOP` drives both outputs low regardless of `INVENx`. This was measured on the board by `rust_ot_wio`.
+- `SYNCBUSY.CCx` stays set, and writes to `CCx`/`CCBUFx` are dropped with a warning, while `CCBUFVx` is set.
+- A capture while `MCx` is still set is lost and sets `ERR`.
+
+Not modelled: counting events, minimum/maximum capture, event outputs, the client half of a 32-bit pair.
+In the board description TC2 drives PA16/PA17 and TC4 drives PB08/PB09.
 
 ## Flash
 
@@ -120,7 +137,7 @@ The test is not listed in `tests/tests.yaml` because it needs your ELF. The flas
 
 - USB: `Serial` is silent and `while (!Serial)` hangs.
 - ADC: `analogRead()` waits forever.
-- TC/TCC/RTC: `analogWrite()` and `tone()` do nothing; an Embassy time driver built on them never fires (use a SysTick-based one).
+- TCC/RTC: they do not count. `analogWrite()` on a TCC pin does nothing.
 - LCD, accelerometer, microSD, QSPI flash, RTL8720D Wi-Fi/BLE: the SPI/I2C transfers succeed but reads return 0 and nothing is displayed.
 
 ## If it hangs at boot

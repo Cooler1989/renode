@@ -124,3 +124,22 @@ Should Store PMUX CTRL And EVCTRL
     Register Should Be          DoubleWord  ${CTRL}  0x000000FF
     Set Register                DoubleWord  ${EVCTRL}  0x00000081
     Register Should Be          DoubleWord  ${EVCTRL}  0x00000081
+
+Should Route Peripheral Output To Pad
+    Create Machine
+    # pin 3 to function E (TC): the pad follows peripheral input 32 + 3, not OUT
+    Set Register                DoubleWord  ${OUTSET}  0x8
+    Set Register                DoubleWord  ${DIRSET}  0x8
+    Set Register                Byte  0x41008031  0x40
+    Set Register                Byte  0x41008043  0x03
+    ${state}=                   Execute Command  sysbus.port.led State
+    Should Contain              ${state}  False
+    Execute Command             sysbus.port OnGPIO 35 true
+    ${state}=                   Execute Command  sysbus.port.led State
+    Should Contain              ${state}  True
+    In Bit Should Be            3  1
+    Execute Command             sysbus.port OnGPIO 35 false
+    # back to the PORT without touching OUT
+    Set Register                Byte  0x41008043  0x02
+    ${state}=                   Execute Command  sysbus.port.led State
+    Should Contain              ${state}  True

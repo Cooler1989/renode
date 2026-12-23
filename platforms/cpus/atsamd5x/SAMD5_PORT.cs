@@ -19,6 +19,11 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
     // An input that nothing ever drove (no OnGPIO call yet) reads its pull direction when PULLEN = 1 and
     // DIR = 0 (pull-up when OUT = 1), otherwise 0. An output pin reads back its OUT value.
     //
+    // GPIO outputs 0..31 are the pad levels the chip drives: the peripheral output for a pin muxed to function E,
+    // OUT for an output pin, the pull direction for an input with PULLEN, otherwise low.
+    // GPIO inputs 32..63 take the peripheral outputs for function E (TC waveform outputs) of pins 0..31; other
+    // peripheral functions do not reach the pad.
+    //
     // Not modelled: EVCTRL actions (stored only), CTRL.SAMPLING (stored only), DRVSTR, PAC protection.
     public class SAMD5_PORT : BaseGPIOPort, IBytePeripheral, IWordPeripheral, IDoubleWordPeripheral, IProvidesRegisterCollection<ByteRegisterCollection>, IKnownSize
     {
@@ -31,6 +36,8 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             muxEnabled = new bool[NumberOfPins];
             driveStrength = new bool[NumberOfPins];
             pinDriven = new bool[NumberOfPins];
+            outputLatch = new bool[NumberOfPins];
+            peripheralLevel = new bool[NumberOfPins];
             muxFunction = new byte[NumberOfPins];
             DefineRegisters();
             Reset();
@@ -38,8 +45,12 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
 
         public override void Reset()
         {
+            // The levels others drive are external to the block and survive a reset
+            var externalLevels = (bool[])State.Clone();
             base.Reset();
+            Array.Copy(externalLevels, State, NumberOfPins);
             RegistersCollection.Reset();
+            Array.Clear(outputLatch, 0, NumberOfPins);
             Array.Clear(pinIsOutput, 0, NumberOfPins);
             Array.Clear(inputEnabled, 0, NumberOfPins);
             Array.Clear(pullEnabled, 0, NumberOfPins);
@@ -56,6 +67,12 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
 
         public override void OnGPIO(int number, bool value)
         {
+            if(number >= NumberOfPins && number < 2 * NumberOfPins)
+            {
+                peripheralLevel[number - NumberOfPins] = value;
+                UpdatePad(number - NumberOfPins);
+                return;
+            }
             if(number < 0 || number >= NumberOfPins)
             {
                 this.Log(LogLevel.Warning, "GPIO input {0} out of range", number);
@@ -123,13 +140,9 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
         {
             if(pinIsOutput[pin] && !muxEnabled[pin])
             {
-                return Connections[pin].IsSet;
+                return outputLatch[pin];
             }
-            if(pinDriven[pin])
-            {
-                return State[pin];
-            }
-            return pullEnabled[pin] && Connections[pin].IsSet;
+            return pinDriven[pin] ? State[pin] : DrivenLevel(pin);
         }
 
         public ByteRegisterCollection RegistersCollection { get; }
@@ -137,6 +150,37 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
         public long Size => 0x80;
 
         public const int NumberOfPins = 32;
+
+        // Level the chip itself puts on the pad
+        private bool DrivenLevel(int pin)
+        {
+            if(muxEnabled[pin] && muxFunction[pin] == FunctionE)
+            {
+                return peripheralLevel[pin];
+            }
+            if(pinIsOutput[pin] && !muxEnabled[pin])
+            {
+                return outputLatch[pin];
+            }
+            return pullEnabled[pin] && outputLatch[pin];
+        }
+
+        private void UpdatePad(int pin)
+        {
+            Connections[pin].Set(DrivenLevel(pin));
+        }
+
+        private void SetDirection(int pin, bool output)
+        {
+            pinIsOutput[pin] = output;
+            UpdatePad(pin);
+        }
+
+        private void SetOutput(int pin, bool value)
+        {
+            outputLatch[pin] = value;
+            UpdatePad(pin);
+        }
 
         private bool IsSampled(int pin)
         {
@@ -169,6 +213,7 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                 {
                     muxFunction[pin] = pmux;
                 }
+                UpdatePad(pin);
             });
         }
 
@@ -178,56 +223,56 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             {
                 register.WithFlags(0, 8, name: $"DIR[{(index + 1) * 8 - 1}:{index * 8}]",
                     valueProviderCallback: (j, _) => pinIsOutput[index * 8 + j],
-                    writeCallback: (j, _, value) => pinIsOutput[index * 8 + j] = value);
+                    writeCallback: (j, _, value) => SetDirection(index * 8 + j, value));
             });
 
             Registers.DirectionClear.DefineMany(this, 4, (register, index) =>
             {
                 register.WithFlags(0, 8, name: $"DIRCLR[{(index + 1) * 8 - 1}:{index * 8}]",
                     valueProviderCallback: (j, _) => pinIsOutput[index * 8 + j],
-                    writeCallback: (j, _, value) => { if(value) pinIsOutput[index * 8 + j] = false; });
+                    writeCallback: (j, _, value) => { if(value) SetDirection(index * 8 + j, false); });
             });
 
             Registers.DirectionSet.DefineMany(this, 4, (register, index) =>
             {
                 register.WithFlags(0, 8, name: $"DIRSET[{(index + 1) * 8 - 1}:{index * 8}]",
                     valueProviderCallback: (j, _) => pinIsOutput[index * 8 + j],
-                    writeCallback: (j, _, value) => { if(value) pinIsOutput[index * 8 + j] = true; });
+                    writeCallback: (j, _, value) => { if(value) SetDirection(index * 8 + j, true); });
             });
 
             Registers.DirectionToggle.DefineMany(this, 4, (register, index) =>
             {
                 register.WithFlags(0, 8, name: $"DIRTGL[{(index + 1) * 8 - 1}:{index * 8}]",
                     valueProviderCallback: (j, _) => pinIsOutput[index * 8 + j],
-                    writeCallback: (j, _, value) => { if(value) pinIsOutput[index * 8 + j] ^= true; });
+                    writeCallback: (j, _, value) => { if(value) SetDirection(index * 8 + j, !pinIsOutput[index * 8 + j]); });
             });
 
             Registers.Output.DefineMany(this, 4, (register, index) =>
             {
                 register.WithFlags(0, 8, name: $"OUT[{(index + 1) * 8 - 1}:{index * 8}]",
-                    valueProviderCallback: (j, _) => Connections[index * 8 + j].IsSet,
-                    writeCallback: (j, _, value) => Connections[index * 8 + j].Set(value));
+                    valueProviderCallback: (j, _) => outputLatch[index * 8 + j],
+                    writeCallback: (j, _, value) => SetOutput(index * 8 + j, value));
             });
 
             Registers.OutputClear.DefineMany(this, 4, (register, index) =>
             {
                 register.WithFlags(0, 8, name: $"OUTCLR[{(index + 1) * 8 - 1}:{index * 8}]",
-                    valueProviderCallback: (j, _) => Connections[index * 8 + j].IsSet,
-                    writeCallback: (j, _, value) => { if(value) Connections[index * 8 + j].Unset(); });
+                    valueProviderCallback: (j, _) => outputLatch[index * 8 + j],
+                    writeCallback: (j, _, value) => { if(value) SetOutput(index * 8 + j, false); });
             });
 
             Registers.OutputSet.DefineMany(this, 4, (register, index) =>
             {
                 register.WithFlags(0, 8, name: $"OUTSET[{(index + 1) * 8 - 1}:{index * 8}]",
-                    valueProviderCallback: (j, _) => Connections[index * 8 + j].IsSet,
-                    writeCallback: (j, _, value) => { if(value) Connections[index * 8 + j].Set(); });
+                    valueProviderCallback: (j, _) => outputLatch[index * 8 + j],
+                    writeCallback: (j, _, value) => { if(value) SetOutput(index * 8 + j, true); });
             });
 
             Registers.OutputToggle.DefineMany(this, 4, (register, index) =>
             {
                 register.WithFlags(0, 8, name: $"OUTTGL[{(index + 1) * 8 - 1}:{index * 8}]",
-                    valueProviderCallback: (j, _) => Connections[index * 8 + j].IsSet,
-                    writeCallback: (j, _, value) => { if(value) Connections[index * 8 + j].Toggle(); });
+                    valueProviderCallback: (j, _) => outputLatch[index * 8 + j],
+                    writeCallback: (j, _, value) => { if(value) SetOutput(index * 8 + j, !outputLatch[index * 8 + j]); });
             });
 
             Registers.Input.DefineMany(this, 4, (register, index) =>
@@ -265,7 +310,8 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                         writeCallback: (_, value) => muxFunction[2 * index] = (byte)value)
                     .WithValueField(4, 4, name: "PMUXO",
                         valueProviderCallback: _ => muxFunction[2 * index + 1],
-                        writeCallback: (_, value) => muxFunction[2 * index + 1] = (byte)value);
+                        writeCallback: (_, value) => muxFunction[2 * index + 1] = (byte)value)
+                    .WithWriteCallback((_, __) => { UpdatePad(2 * index); UpdatePad(2 * index + 1); });
             });
 
             Registers.PinConfiguration.DefineMany(this, NumberOfPins, (register, index) =>
@@ -284,7 +330,8 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                     .WithFlag(6, name: "DRVSTR",
                         valueProviderCallback: _ => driveStrength[index],
                         writeCallback: (_, value) => driveStrength[index] = value)
-                    .WithReservedBits(7, 1);
+                    .WithReservedBits(7, 1)
+                    .WithWriteCallback((_, __) => UpdatePad(index));
             });
         }
 
@@ -297,7 +344,11 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
         private readonly bool[] muxEnabled;
         private readonly bool[] driveStrength;
         private readonly bool[] pinDriven;
+        private readonly bool[] outputLatch;
+        private readonly bool[] peripheralLevel;
         private readonly byte[] muxFunction;
+
+        private const int FunctionE = 4;
 
         private enum Registers
         {
