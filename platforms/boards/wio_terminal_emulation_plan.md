@@ -3,7 +3,7 @@
 Goal: extend the Wio Terminal platform in this Renode checkout until the two firmwares
 run **unmodified**:
 
-- `~/projects/rusty_boiler_workspace/rust_ot_wio` (Rust/Embassy, main project), and
+- `~/projects/rusty_boiler/rust_ot_wio` (Rust/Embassy, main project), and
 - `~/projects/wio-viessmann-open-therm` (C++/Arduino/FreeRTOS, production firmware).
 
 Running both completely "as is" needs an RTL8720 Wi-Fi coprocessor model and a USB device
@@ -31,10 +31,10 @@ imperfect.
    block in the `.repl`. No `./build.sh` is needed. Use `SAMD5_NVMCTRL.cs` and
    `tests/peripherals/SAMD5_NVMCTRL.robot` as the style template for model and test.
 4. Register behaviour comes from the datasheet in
-   `~/projects/rusty_boiler_workspace/opentherm_doc_generic/samd5x_datasheet/`. Start at
+   `~/projects/rusty_boiler/opentherm_project_spec/samd5x_datasheet/`. Start at
    `INDEX.md`, look registers up in `REGISTER_INDEX.md`, read only the line range given
    there. **Do not guess register layouts.** Board wiring is in
-   `../opentherm_doc_generic/wio_terminal_board/`.
+   `../opentherm_project_spec/wio_terminal_board/`.
 5. Do not modify the firmware repos to make them run. If a firmware change looks
    necessary, stop and report it. Building the firmware (writing to its `target/` or
    `.pio/`) is allowed. Never flash or touch real hardware for this work.
@@ -142,7 +142,7 @@ to `$uartlog` with `CreateFileBackend`.
 **M0.3** Document the build commands in `wio_terminal.md`:
 
 ```bash
-cd ~/projects/rusty_boiler_workspace/rust_ot_wio
+cd ~/projects/rusty_boiler/rust_ot_wio
 cargo build --bin boiler_controller --features boiler-simulation,log-uart
 # ELF: target/thumbv7em-none-eabihf/debug/boiler_controller
 ```
@@ -398,7 +398,7 @@ method `OnEvent()` called by EVSYS (M10). A capture stores `COUNT` into `CCn`, s
 `OverflowTrigger`, `MatchCaptureTrigger(int channel)`.
 
 What the firmware does with it (read before starting):
-`../rusty_boiler_workspace/atsamd_wio/hal/src/peripherals/pwm_waveform/d5x.rs`
+`../rusty_boiler/atsamd_wio/hal/src/peripherals/pwm_waveform/d5x.rs`
 (TX: COUNT8, prescaler 256, NPWM, DMA writes `CCBUF1` once per period) and
 `.../timer_capture_waveform/d5x.rs` (RX: COUNT32, prescaler 1, `CAPTEN0`, `CC0` read by
 DMA on each capture, `CC1` as moving inactivity timeout with `MC0`/`MC1` interrupts,
@@ -477,7 +477,7 @@ decoded.
 **M11.2 Bus peer model.** `OpenThermPeer.cs` in `platforms/cpus/atsamd5x/`: a
 non-bus peripheral with one GPIO input and one GPIO output that speaks OpenTherm
 Manchester at the pin level (1 ms bit, 500 µs half-bits, start bit, 32 bits, stop bit;
-`../opentherm_doc_generic/opentherm_spec/` and
+`../opentherm_project_spec/opentherm_spec/` and
 `opentherm_design/03-frame-codec-and-timing.md`). Two roles:
 *boiler* (waits for a request, answers after 20–100 ms with a canned or table-driven
 response) and *thermostat* (sends a request every second). Constructor flags for idle
@@ -506,7 +506,7 @@ The chip speaks Seeed **eRPC** over UART at 614400 baud (the C++ library:
   (C++) through `emulation CreateUARTHub` or as a direct UART peer (**VERIFY** how
   UART-attached device models are connected in this Renode version; look at an existing
   one, e.g. a GPS/modem model under `Peripherals/`).
-- Frame format and message IDs: `~/projects/rusty_boiler_workspace/seeed-erpc-rs/src/`
+- Frame format and message IDs: `~/projects/rusty_boiler/seeed-erpc-rs/src/`
   (`codec.rs`, `ids.rs`, `system_rpcs.rs`, `wifi_rpcs.rs`, `tcpip_rpcs.rs`) — use it as
   the reference, do not invent the wire format.
 - Step 1: `rpc_system_version` only → Rust `--example wifi_scan` gets past the version

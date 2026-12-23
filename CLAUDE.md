@@ -12,7 +12,7 @@ The checkout is here to run and test Wio Terminal firmware without hardware, for
 project that builds OpenTherm heating-control devices (Viessmann gas boiler, Home
 Assistant as the goal):
 
-- `~/projects/rusty_boiler_workspace/rust_ot_wio` — Rust/Embassy firmware (main development).
+- `~/projects/rusty_boiler/rust_ot_wio` — Rust/Embassy firmware (main development).
 - `~/projects/wio-viessmann-open-therm` — C++/Arduino/FreeRTOS firmware (in production use).
 
 Nearly everything in the tree is upstream code. Unless the task is explicitly about
@@ -37,7 +37,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `scripts/single-node/wio_terminal_headless.resc` | same without windows, Serial1 goes to `$uartlog` |
 | `scripts/single-node/wio_terminal_cpp.resc` | C++ firmware with the SerialUSB tap |
 | `tests/peripherals/SAMD5_NVMCTRL.robot`, `SAMD5_PORT.robot` | peripheral tests, no firmware needed (listed in `tests/tests.yaml`) |
-| `tests/platforms/wio_terminal_rust.robot` | `rust_ot_wio` tests: boot, simulated boiler, joystick (needs the built ELFs) |
+| `tests/platforms/wio_terminal_rust*.robot` | `rust_ot_wio` tests (need the built ELFs), one file per topic so they run in parallel; shared keywords in `tests/platforms/wio_terminal_common/` |
 | `tests/platforms/wio_terminal.robot` | smoke test: waits for a line on Serial1 (needs your ELF) |
 | `tools/wio_terminal/build_rust_firmware.sh` | builds the `rust_ot_wio` variants into `output/wio_terminal/<variant>.elf` |
 | `tools/wio_terminal/build_cpp_firmware.sh` | builds the C++ firmware's committed HEAD into `output/wio_terminal/cpp_<env>.elf` |
@@ -53,7 +53,8 @@ exporting first.
 ## Commands
 
 ```bash
-./build.sh                                   # build Renode (output/ already contains a Release build)
+export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH   # .NET 10 SDK, installed for this user only
+./build.sh                                   # build Renode into output/ (about 2 minutes, git-ignored)
 
 # Run a firmware image
 ./renode -e '$bin=@/abs/path/app.elf; i @scripts/single-node/wio_terminal.resc; start'
@@ -67,7 +68,7 @@ tools/wio_terminal/build_rust_firmware.sh [sim|sim_polling|hw|proxy_sim|proxy ..
 tools/wio_terminal/build_cpp_firmware.sh     # default env: wio_jtag_debug
 
 # Tests
-tools/wio_terminal/run_tests.sh              # regression set: run after every platform change
+tools/wio_terminal/run_tests.sh              # regression set, suites in parallel (JOBS=5): run after every platform change
 ./renode-test tests/peripherals/SAMD5_PORT.robot
 ./renode-test tests/platforms/wio_terminal.robot \
     --variable ELF:/abs/path/app.elf --variable EXPECTED_LINE:"Hello"
@@ -118,7 +119,7 @@ parts still open:
 
 ## References
 
-- `~/projects/rusty_boiler_workspace/opentherm_doc_generic/samd5x_datasheet/` — the SAM D5x
+- `~/projects/rusty_boiler/opentherm_project_spec/samd5x_datasheet/` — the SAM D5x
   datasheet as Markdown with a register index; use it when extending a peripheral model
   (`INDEX.md` explains how to look registers up by line range).
 - Upstream conventions for the rest of the tree: `CONTRIBUTING.md`, `README.md`.

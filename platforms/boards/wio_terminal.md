@@ -13,7 +13,7 @@ Runs an Arduino (Seeed SAMD core) or Embassy ELF for the Wio Terminal (ATSAMD51P
 | `tests/platforms/wio_terminal.robot` | Smoke test: waits for a line on Serial1 |
 | `tests/peripherals/SAMD5_NVMCTRL.robot` | Flash controller tests (listed in `tests/tests.yaml`) |
 | `tests/peripherals/SAMD5_PORT.robot` | PORT tests (listed in `tests/tests.yaml`) |
-| `tests/platforms/wio_terminal_rust.robot` | rust_ot_wio firmware tests (needs `tools/wio_terminal/build_rust_firmware.sh`) |
+| `tests/platforms/wio_terminal_rust*.robot` | rust_ot_wio firmware tests (need `tools/wio_terminal/build_rust_firmware.sh`) |
 | `tools/wio_terminal/run_tests.sh` | Runs all of the above Wio Terminal tests |
 
 ## Build the firmware
@@ -80,14 +80,14 @@ It starts erased (`0xFF`) and keeps its contents across `machine Reset`; the con
 ### rust_ot_wio firmware
 
 `tools/wio_terminal/build_rust_firmware.sh [variant...]` builds the firmware in
-`~/projects/rusty_boiler_workspace/rust_ot_wio` (override with `RUST_OT_WIO`) and copies
+`~/projects/rusty_boiler/rust_ot_wio` (override with `RUST_OT_WIO`) and copies
 each ELF to `output/wio_terminal/<variant>.elf`. Variants: `sim`
 (`boiler_controller --features boiler-simulation,log-uart`), `sim_polling` (+
 `buttons-polling`), `hw` (`log-uart`, real OpenTherm bus), `proxy_sim`, `proxy`.
 
 ```
 tools/wio_terminal/build_rust_firmware.sh
-./renode-test tests/platforms/wio_terminal_rust.robot
+tools/wio_terminal/run_tests.sh
 ```
 
 Headless run without UART windows (Serial1 goes to a file):
