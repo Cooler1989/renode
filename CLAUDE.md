@@ -22,20 +22,33 @@ Renode itself, confine changes to the Wio Terminal files below.
 
 | File | Purpose |
 |---|---|
-| `platforms/boards/wio_terminal.repl` | board description: core, SysTick, flash + NVMCTRL, PORT, LED, buttons, UARTs |
+| `platforms/boards/wio_terminal.repl` | board description: core, SysTick, flash + NVMCTRL, PORT, LED, buttons, UARTs, stubs for everything else |
 | `platforms/boards/wio_terminal.md` | **the documentation for all of this — read it first** |
-| `platforms/boards/wio_terminal_nvs_requirements.md` | (untracked) requirements the NVMCTRL model was written to |
-| `platforms/cpus/atsamd5x/SAMD5_NVMCTRL.cs` | flash controller + flash array model, compiled when the platform loads |
-| `scripts/pydev/samd5-clocks.py` | makes clock/oscillator status registers report ready |
+| `platforms/boards/wio_terminal_emulation_plan.md` | milestone plan (M0–M13) for extending the platform; its section 1 has the rules for every step |
+| `platforms/boards/wio_terminal_nvs_requirements.md` | requirements the NVMCTRL model was written to |
+| `platforms/boards/wio_terminal_usbtap.repl` | the board plus the SerialUSB tap (see "Status") |
+| `platforms/cpus/atsamd5x/SAMD5_NVMCTRL.cs` | flash controller + flash array model |
+| `platforms/cpus/atsamd5x/SAMD5_PORT.cs` | PORT group model (PINCFG, PMUX, WRCONFIG) |
+| `platforms/cpus/atsamd5x/SAMD5_Stub.cs` | register-file stub used for every block that is not modelled |
+| `platforms/cpus/atsamd5x/SAMD5_SerialWriteTap.cs` | debugging aid: shows SerialUSB output by hooking the firmware's write function |
+| `scripts/pydev/samd5-clocks.py` | makes clock/oscillator status registers report ready; `RCAUSE` = power-on reset |
 | `scripts/pydev/samd5-sercom-sink.py` | SPI/I2C SERCOMs: transfers complete at once, data discarded |
-| `scripts/single-node/wio_terminal.resc` | loads the board and an ELF |
+| `scripts/single-node/wio_terminal.resc` | loads the board and an ELF, Serial1 in a UART window |
+| `scripts/single-node/wio_terminal_headless.resc` | same without windows, Serial1 goes to `$uartlog` |
+| `scripts/single-node/wio_terminal_cpp.resc` | C++ firmware with the SerialUSB tap |
+| `tests/peripherals/SAMD5_NVMCTRL.robot`, `SAMD5_PORT.robot` | peripheral tests, no firmware needed (listed in `tests/tests.yaml`) |
+| `tests/platforms/wio_terminal_rust.robot` | `rust_ot_wio` tests: boot, simulated boiler, joystick (needs the built ELFs) |
 | `tests/platforms/wio_terminal.robot` | smoke test: waits for a line on Serial1 (needs your ELF) |
-| `tests/peripherals/SAMD5_NVMCTRL.robot` | flash controller tests, no firmware needed |
+| `tools/wio_terminal/build_rust_firmware.sh` | builds the `rust_ot_wio` variants into `output/wio_terminal/<variant>.elf` |
+| `tools/wio_terminal/build_cpp_firmware.sh` | builds the C++ firmware's committed HEAD into `output/wio_terminal/cpp_<env>.elf` |
+| `tools/wio_terminal/run_tests.sh` | runs the regression set |
 | `tools/export-patches.sh` | exports the local commits as `git am` patches |
 
-The local commits sit on `master`, ahead of `origin/master`; `wio_terminal.repl` also has
-an uncommitted change (the `include` path of the NVMCTRL model). Don't reset or rebase
-without exporting first.
+The `.cs` models are compiled when a platform that includes them loads, not by `build.sh`,
+so a compile error only shows up at load time: load the platform after editing one.
+
+The local commits sit on `master`, ahead of `origin/master`. Don't reset or rebase without
+exporting first.
 
 ## Commands
 
@@ -46,36 +59,63 @@ without exporting first.
 ./renode -e '$bin=@/abs/path/app.elf; i @scripts/single-node/wio_terminal.resc; start'
 # image linked at 0x0 (the Rust firmware's default layout): set $vtor=0x0 before `i`
 
+# Same without UART windows; Serial1 is written to $uartlog
+./renode --disable-xwt --console --plain -e '$bin=@/abs/app.elf; $vtor=0x0; $uartlog=@/tmp/uart.log; i @scripts/single-node/wio_terminal_headless.resc; start'
+
+# Firmware images for the tests
+tools/wio_terminal/build_rust_firmware.sh [sim|sim_polling|hw|proxy_sim|proxy ...]
+tools/wio_terminal/build_cpp_firmware.sh     # default env: wio_jtag_debug
+
 # Tests
-./renode-test tests/peripherals/SAMD5_NVMCTRL.robot
+tools/wio_terminal/run_tests.sh              # regression set: run after every platform change
+./renode-test tests/peripherals/SAMD5_PORT.robot
 ./renode-test tests/platforms/wio_terminal.robot \
     --variable ELF:/abs/path/app.elf --variable EXPECTED_LINE:"Hello"
 ```
 
 Useful monitor commands (GDB server, button presses, LED state, tracing a boot hang) are
-listed in `platforms/boards/wio_terminal.md`.
+listed in `platforms/boards/wio_terminal.md`. `renode-test` needs the Python packages in `.venv`;
+`run_tests.sh` puts it on `PATH`, for a direct call use `PATH=$PWD/.venv/bin:$PATH`.
 
 ## What the model can and cannot do
 
 Modelled: Cortex-M4F core, SysTick, 512 KiB flash through NVMCTRL (page/quadword writes,
-block erase, region locks), PORT GPIO with the user LED, three top buttons and the 5-way
-switch, SERCOM UARTs.
+block erase, region locks), PORT with pin configuration and peripheral muxing, the user
+LED, three top buttons and the 5-way switch, SERCOM UARTs.
 
-**Not modelled** — this decides what firmware is worth running here:
+**Not modelled** — this decides what firmware is worth running here. Unmodelled on-chip blocks
+are `SAMD5_Stub` register files: accesses succeed, ready/sync bits look ready, the first access
+to each offset is logged as `Not modelled: ...`, and nothing counts, transfers or raises an
+interrupt.
 
-- TC/TCC/RTC timers and the EIC. The OpenTherm bus drivers of both firmwares (timer
+- TC/TCC/RTC timers, EIC, EVSYS and DMAC. The OpenTherm bus drivers of both firmwares (timer
   capture + DMA, EIC → EVSYS routing) therefore cannot run; an Embassy time driver built
-  on a TC never fires — use a SysTick-based one.
-- USB. USB serial output is silent and `while (!Serial)` hangs. Firmware must log on
-  **Serial1 / SERCOM2 UART** (for `rust_ot_wio`, the `log-uart` sink rather than RTT or
-  semihosting).
-- ADC, LCD, accelerometer, microSD, QSPI flash, the RTL8720D Wi-Fi coprocessor: bus
-  transfers succeed but return zeros.
+  on a TC never fires — use a SysTick-based one. Buttons read through the EIC never
+  respond; build with `buttons-polling` to use them.
+- WDT never fires.
+- USB. The bus never attaches, so USB serial output is silent and `while (!Serial)` hangs.
+  Firmware must log on **Serial1 / SERCOM2 UART** (for `rust_ot_wio`, the `log-uart` sink
+  rather than RTT or semihosting).
+- ADC: conversions are always ready and read 0.
+- LCD, accelerometer, microSD, the RTL8720D Wi-Fi coprocessor: bus transfers succeed but
+  return zeros. No QSPI flash is attached.
 - In NVMCTRL: SmartEEPROM, user/aux pages, bank swap, security bit, ECC.
 
 Practical uses: NVS / flash-layout logic (`rust_ot_wio` `nvs-samd`, the C++ `nvs_samd51`),
 boot and clock bring-up, button-driven logic, and firmware built with a simulated bus
 (`rust_ot_wio --features boiler-simulation`), as long as it logs over the UART.
+
+## Status
+
+Milestones M0 (harness) and M1 (PORT) of the plan are done. M2 (stubs) is in, with these
+parts still open:
+
+- `SAMD5_SerialWriteTap.cs` does not compile (`Transient` and `GetSymbolAddress` are not
+  found), so `wio_terminal_usbtap.repl` and `wio_terminal_cpp.resc` fail to load.
+- The C++ firmware gets through start-up to its TC4/DMAC set-up on `wio_terminal.repl`, but
+  a 3 s emulated run did not finish in 45 s of real time. The cause is not known.
+- `tests/platforms/wio_terminal_cpp.robot` and the "C++ firmware status" section of
+  `wio_terminal.md` do not exist yet.
 
 ## References
 
