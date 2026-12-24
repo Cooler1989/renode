@@ -6,11 +6,14 @@
   tools/wio_terminal/home_assistant.py reset     # stops and deletes the configuration
   tools/wio_terminal/home_assistant.py token     # prints an access token, valid for 30 minutes
   tools/wio_terminal/home_assistant.py entities  # prints the state of the boiler's entities
+  tools/wio_terminal/home_assistant.py link      # tells it the address of a restarted broker (mqtt_broker.sh does this)
 
 It listens on 127.0.0.1 only and is separate from a real installation: own configuration (Docker volume
 renode-ha-config), own login (renode / renode), no discovery of devices in the network, no cloud account, analytics not switched on. Home Assistant itself
 still contacts its project's servers (icons, alerts).
-HA_PORT is the port on this machine (default 8123), HA_IMAGE the image, HA_CONTAINER the name of the container.
+It uses Docker's default bridge: no network, interface or route is added to this machine.
+HA_PORT is the port on this machine (default 8123), HA_IMAGE the image, HA_CONTAINER the name of the container,
+MQTT_CONTAINER that of the broker.
 """
 import json
 import os
@@ -22,8 +25,7 @@ import urllib.request
 
 NAME = os.environ.get("HA_CONTAINER", "renode-ha")
 VOLUME = NAME + "-config"
-NETWORK = "renode"
-BROKER = "renode-mqtt"
+BROKER = os.environ.get("MQTT_CONTAINER", "renode-mqtt")
 IMAGE = os.environ.get("HA_IMAGE", "ghcr.io/home-assistant/home-assistant:2026.12.3")
 PORT = os.environ.get("HA_PORT", "8123")
 URL = f"http://127.0.0.1:{PORT}"
@@ -155,14 +157,22 @@ def add_broker(token):
         sys.exit(f"Home Assistant refused the broker: {step.get('errors')}")
 
 
+def broker_address():
+    networks = json.loads(docker("container", "inspect", "-f", "{{json .NetworkSettings.Networks}}", BROKER).stdout)
+    return networks["bridge"]["IPAddress"]
+
+
+def link():
+    # The default bridge has no name service, so the name of the broker is an entry in /etc/hosts of the container.
+    # That file is a mount: it can be written, but not replaced.
+    docker("exec", "-i", NAME, "sh", "-c",
+           f"grep -v ' {BROKER}$' /etc/hosts > /tmp/hosts; cat >> /tmp/hosts; cat /tmp/hosts > /etc/hosts",
+           stdin=f"{broker_address()} {BROKER}\n")
+
+
 def start():
     if not running(BROKER):
         sys.exit("Start the broker first: tools/wio_terminal/mqtt_broker.sh start")
-    if not exists("network", NETWORK):
-        docker("network", "create", NETWORK)
-    networks = docker("container", "inspect", "-f", "{{json .NetworkSettings.Networks}}", BROKER).stdout
-    if NETWORK not in json.loads(networks):
-        docker("network", "connect", NETWORK, BROKER)
     if not running(NAME):
         if not exists("volume", VOLUME):
             zone = os.path.realpath("/etc/localtime").partition("zoneinfo/")[2] or "UTC"
@@ -170,8 +180,9 @@ def start():
             docker("run", "--rm", "-i", "-v", VOLUME + ":/config", "--entrypoint", "sh", IMAGE, "-c",
                    "cat > /config/configuration.yaml; echo '[]' > /config/automations.yaml; echo '{}' > /config/scripts.yaml",
                    stdin=CONFIGURATION.format(time_zone=zone))
-        docker("run", "-d", "--rm", "--name", NAME, "--network", NETWORK, "-p", f"127.0.0.1:{PORT}:8123",
+        docker("run", "-d", "--rm", "--name", NAME, "--label", "broker=" + BROKER, "-p", f"127.0.0.1:{PORT}:8123",
                "-v", VOLUME + ":/config", IMAGE)
+    link()
     token = wait_until_up()
     add_broker(token)
     for _ in range(120):
@@ -208,6 +219,10 @@ def main():
     elif command == "reset":
         stop()
         docker("volume", "rm", "-f", VOLUME)
+    elif command == "link":
+        label = docker("container", "inspect", "-f", '{{index .Config.Labels "broker"}}', NAME, check=False)
+        if label.stdout.strip() == BROKER:
+            link()
     elif command == "token":
         print(login())
     elif command == "entities":

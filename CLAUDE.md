@@ -67,6 +67,27 @@ so a compile error only shows up at load time: load the platform after editing o
 The local commits sit on `wio-terminal` and `wio-terminal-peripherals`, ahead of `origin/master`. Don't reset or rebase without
 exporting first.
 
+Skills in `.claude/skills/`: `wio-terminal` (set up, run and evaluate firmware) and `wio-terminal-model` (add or change a
+peripheral model). Update them when the way of working changes.
+
+## Network rules
+
+This PC runs other network applications. Emulation must not get in their way:
+
+- Listen on **127.0.0.1 only**. Docker ports always as `-p 127.0.0.1:<port>:<port>`, never `-p <port>:<port>` or `--network host`.
+- Use Docker's existing default bridge. Do not create Docker networks (each one adds an interface and a /16 route), TAP or
+  bridge interfaces (`emulation CreateTap`), routes, firewall rules, DNS or `/etc/hosts` entries on this PC.
+- No services that start by themselves: no `--restart` policy, no systemd units. Stop your containers when done.
+- If a port is taken, use another one (`MQTT_PORT`, `HA_PORT`). Never stop the program that has it.
+- No scanning or discovery in the LAN. The Home Assistant container runs without `default_config` for this reason.
+- Emulated firmware reaches 127.0.0.1 only (`RTL8720_ERPC.cs`), never the real broker, Home Assistant or router.
+- Upstream Renode listens on all interfaces when asked for a GDB server, socket terminal or telnet monitor (`-P`), and
+  `renode-test` does so on a high port while it runs. Start these only when needed and close them afterwards.
+- Anything that needs more than this: ask the owner first.
+
+What the setup uses while it runs: 127.0.0.1:1883 (broker), 127.0.0.1:8123 (Home Assistant), containers `renode-mqtt` and
+`renode-ha`, volume `renode-ha-config`.
+
 ## Commands
 
 ```bash
