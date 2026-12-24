@@ -2,14 +2,21 @@
 :description: Loads an Arduino (Seeed SAMD core) ELF and shows its SerialUSB output through a write hook (USB itself is not modelled). Set $bin before including.
 
 $name?="wio_terminal"
-$vtor?=0x0
+# The C++ firmware is linked behind its bootloader, which is not needed here. Images linked at 0x0: $vtor=0x0
+$vtor?=0x10000
+# With an emulated boiler on the OpenTherm pins: @platforms/boards/wio_terminal_usbtap_ot_boiler.repl
+$board?=@platforms/boards/wio_terminal_usbtap.repl
+# FreeRTOS's idle task never sleeps, so every instruction of the 120 MHz core would be emulated (about 12 s per
+# emulated second). A slower core runs the same firmware much faster; timers and buses keep their real speed.
+$mips?=20
 # Arduino core: size_t Serial_::write(const uint8_t *buffer, size_t size)
 $usbwrite?="_ZN7Serial_5writeEPKhj"
 
 using sysbus
 mach create $name
 
-machine LoadPlatformDescription @platforms/boards/wio_terminal_usbtap.repl
+machine LoadPlatformDescription $board
+cpu0 PerformanceInMips $mips
 
 sysbus LoadELF $bin
 cpu0 VectorTableOffset $vtor

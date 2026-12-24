@@ -26,7 +26,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `platforms/boards/wio_terminal.md` | **the documentation for all of this — read it first** |
 | `platforms/boards/wio_terminal_emulation_plan.md` | milestone plan (M0–M13) for extending the platform; its section 1 has the rules for every step |
 | `platforms/boards/wio_terminal_nvs_requirements.md` | requirements the NVMCTRL model was written to |
-| `platforms/boards/wio_terminal_usbtap.repl` | the board plus the SerialUSB tap (see "Status") |
+| `platforms/boards/wio_terminal_usbtap.repl`, `wio_terminal_usbtap_ot_boiler.repl` | the board plus the SerialUSB tap for the C++ firmware, without and with the emulated boiler |
 | `platforms/cpus/atsamd5x/SAMD5_NVMCTRL.cs` | flash controller + flash array model |
 | `platforms/cpus/atsamd5x/SAMD5_PORT.cs` | PORT group model (PINCFG, PMUX, WRCONFIG) |
 | `platforms/cpus/atsamd5x/SAMD5_EIC.cs` | external interrupt controller: edge/level sense, 16 interrupt lines, event outputs |
@@ -48,6 +48,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `scripts/single-node/wio_terminal_cpp.resc` | C++ firmware with the SerialUSB tap |
 | `tests/peripherals/SAMD5_*.robot` | peripheral tests, no firmware needed (listed in `tests/tests.yaml`) |
 | `tests/platforms/wio_terminal_rust*.robot` | `rust_ot_wio` tests (need the built ELFs), one file per topic so they run in parallel; shared keywords in `tests/platforms/wio_terminal_common/` |
+| `tests/platforms/wio_terminal_cpp.robot` | C++ firmware: boot, reading the boiler (needs the built ELF) |
 | `tests/platforms/wio_terminal.robot` | smoke test: waits for a line on Serial1 (needs your ELF) |
 | `tools/wio_terminal/build_rust_firmware.sh` | builds the `rust_ot_wio` variants into `output/wio_terminal/<variant>.elf` |
 | `tools/wio_terminal/build_cpp_firmware.sh` | builds the C++ firmware's committed HEAD into `output/wio_terminal/cpp_<env>.elf` |
@@ -58,7 +59,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 The `.cs` models are compiled when a platform that includes them loads, not by `build.sh`,
 so a compile error only shows up at load time: load the platform after editing one.
 
-The local commits sit on `master`, ahead of `origin/master`. Don't reset or rebase without
+The local commits sit on `wio-terminal` and `wio-terminal-peripherals`, ahead of `origin/master`. Don't reset or rebase without
 exporting first.
 
 ## Commands
@@ -76,7 +77,7 @@ export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH   # .NET 10 SDK, insta
 
 # Firmware images for the tests
 tools/wio_terminal/build_rust_firmware.sh [sim|sim_polling|sim_sdcard|hw|hw_mfrq|proxy_sim|proxy|proxy_mfrq ...]
-tools/wio_terminal/build_cpp_firmware.sh     # default env: wio_jtag_debug
+tools/wio_terminal/build_cpp_firmware.sh     # default env: new_opentherm_env
 
 # Tests
 tools/wio_terminal/run_tests.sh              # regression set, suites in parallel (JOBS=5): run after every platform change
@@ -100,7 +101,7 @@ are `SAMD5_Stub` register files: accesses succeed, ready/sync bits look ready, t
 to each offset is logged as `Not modelled: ...`, and nothing counts, transfers or raises an
 interrupt.
 
-- TCC and RTC timers. (The OpenTherm bus drivers of `rust_ot_wio` do run: TC, DMAC, EIC and EVSYS
+- TCC and RTC timers. (The OpenTherm bus drivers of both firmwares do run: TC, DMAC, EIC and EVSYS
   are modelled. Use the `wio_terminal_ot_*.repl` boards to give them a bus partner.)
 - USB. The bus never attaches, so USB serial output is silent and `while (!Serial)` hangs.
   Firmware must log on **Serial1 / SERCOM2 UART** (for `rust_ot_wio`, the `log-uart` sink
@@ -115,15 +116,13 @@ boot and clock bring-up, button-driven logic, and firmware built with a simulate
 
 ## Status
 
-Milestones M0 (harness), M1 (PORT), M3 (SERCOM USART), M4 (WDT, RSTC), M5 (EIC), M6 (LCD), M7 (microSD), M8 (TC), M9 (DMAC), M10 (EVSYS) and
-M11 (OpenTherm bus, Rust firmware) of the plan are done. M2 (stubs) is in, with these
-parts still open:
+M0 to M11 of the plan are done: both firmwares run with their real OpenTherm drivers against an emulated boiler
+(and `ot_proxy` with an emulated thermostat). Open:
 
-- The C++ firmware boots with `wio_terminal_cpp.resc` and its SerialUSB log shows through the
-  tap, but it runs far slower than real time (about 28 s per emulated second), so keep runs
-  short. The cause is not known.
-- `tests/platforms/wio_terminal_cpp.robot` and the "C++ firmware status" section of
-  `wio_terminal.md` do not exist yet.
+- M12, the RTL8720 Wi-Fi coprocessor, and M13, USB: not started, both optional and very hard. The plan asks for
+  the owner's approval of a design before M13, and of the list of socket calls within M12.
+- The C++ firmware needs a slower emulated core to run at a usable speed (`$mips` in `wio_terminal_cpp.resc`): its idle
+  task never sleeps.
 
 ## References
 

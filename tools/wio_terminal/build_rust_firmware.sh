@@ -27,6 +27,7 @@ proxy_mfrq|bin|ot_proxy|log-uart,ot-mfrq
 "
 
 mkdir -p "$OUT"
+failed=0
 selected=("$@")
 
 while IFS='|' read -r variant kind name features; do
@@ -40,6 +41,7 @@ while IFS='|' read -r variant kind name features; do
     if ! (cd "$FW" && cargo "${args[@]}" > "$OUT/$variant.build.log" 2>&1); then
         echo "   build failed, see $OUT/$variant.build.log" >&2
         rm -f "$OUT/$variant.elf"
+        failed=1
         continue
     fi
     if [ "$kind" = "example" ]; then
@@ -50,3 +52,4 @@ while IFS='|' read -r variant kind name features; do
     cp "$src" "$OUT/$variant.elf"
     echo "   -> $OUT/$variant.elf"
 done <<< "$VARIANTS"
+exit $failed

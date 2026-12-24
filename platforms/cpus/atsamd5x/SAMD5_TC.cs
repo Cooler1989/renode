@@ -24,7 +24,8 @@ namespace Antmicro.Renode.Peripherals.Timers
     //   - The STOP command drives both outputs low regardless of INVENx. The datasheet says "all waveforms are
     //     cleared"; that this ignores INVENx was measured on a Wio Terminal by the rust_ot_wio project.
     //   - While CCBUFVx is set, SYNCBUSY.CCx reads 1 and writes to CCx and CCBUFx are dropped (section 48.6.2.7).
-    //     PER and PERBUF behave the same.
+    //     PER and PERBUF behave the same. Not for a capture channel: the C++ firmware writes CCBUF0 of one while the
+    //     timer is stopped and waits for SYNCBUSY.CC0 = 0, which works on the board.
     //   - COUNT reads return the live value, READSYNC is accepted and not required.
     //
     // Not modelled: counting events (EVACT = COUNT), minimum/maximum capture, WO[0] in MPWM, event outputs,
@@ -418,7 +419,8 @@ namespace Antmicro.Renode.Peripherals.Timers
                     if(CheckBufferFree(compareBufferValid[index], $"CCBUF{index}"))
                     {
                         compareBuffer[index] = Merge(compareBuffer[index], value, mask);
-                        compareBufferValid[index] = true;
+                        // The buffer of a capture channel is filled by captures; a write leaves nothing to transfer
+                        compareBufferValid[index] = !IsCapture(index);
                     }
                     break;
             }

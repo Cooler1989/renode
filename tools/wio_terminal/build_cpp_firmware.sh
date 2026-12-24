@@ -3,11 +3,12 @@
 # so uncommitted work in the original checkout is neither used nor touched, and copies the ELF
 # to output/wio_terminal/cpp_<env>.elf.
 #
-#   tools/wio_terminal/build_cpp_firmware.sh [env...]     # default: wio_jtag_debug
+#   tools/wio_terminal/build_cpp_firmware.sh [env...]     # default: new_opentherm_env
 #
 # CPP_FW overrides the source checkout, CPP_REF the revision (default HEAD).
-# Only environments linked at 0x0 (wio_jtag_debug, wio_jtag_debug_wifi) run on the
-# Renode platform. Wi-Fi environments need include/*.local.hpp, which a clone does not have.
+# The environments depend on the revision: new_opentherm_env (linked at 0x10000) on rust-bootloader-compat,
+# wio_jtag_debug (linked at 0x0) e.g. on ot_mfrq_design. Wi-Fi environments need include/*.local.hpp, which a clone
+# does not have.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
@@ -18,9 +19,10 @@ CLONE="$OUT/cpp_src"
 export PATH="$HOME/.local/bin:$HOME/.platformio/penv/bin:$PATH"
 
 envs=("$@")
-[ ${#envs[@]} -eq 0 ] && envs=(wio_jtag_debug)
+[ ${#envs[@]} -eq 0 ] && envs=(new_opentherm_env)
 
 mkdir -p "$OUT"
+failed=0
 if [ ! -d "$CLONE/.git" ]; then
     git clone -q --no-checkout "$SRC" "$CLONE"
 fi
@@ -33,8 +35,10 @@ for env in "${envs[@]}"; do
     if ! (cd "$CLONE" && pio run -e "$env" > "$OUT/cpp_$env.build.log" 2>&1); then
         echo "   build failed, see $OUT/cpp_$env.build.log" >&2
         rm -f "$OUT/cpp_$env.elf"
+        failed=1
         continue
     fi
     cp "$CLONE/.pio/build/$env/firmware.elf" "$OUT/cpp_$env.elf"
     echo "   -> $OUT/cpp_$env.elf"
 done
+exit $failed

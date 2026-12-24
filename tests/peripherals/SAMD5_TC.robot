@@ -254,6 +254,14 @@ Should Capture Rising Edges On Pin
     Run For                     0.002
     Register Should Be          DoubleWord  ${CAP}  0x1C  3000  tolerance=1
 
+Should Not Wait For Buffer Of Capture Channel
+    Create Machine
+    # as wio-viessmann-open-therm: COUNT32 | CAPTEN0 | COPEN0, then CCBUF0 = 0 before the timer is enabled
+    Set Register                DoubleWord  ${CAP}  0x00  0x00110008
+    Set Register                DoubleWord  ${CAP}  0x30  0
+    Register Should Be          DoubleWord  ${CAP}  0x10  0
+    Register Should Be          Byte  ${CAP}  0x0B  0x01
+
 Should Report Lost Capture
     Create Machine
     Set Register                Word  ${CAP}  0x06  0x4

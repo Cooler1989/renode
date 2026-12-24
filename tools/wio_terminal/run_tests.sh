@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Wio Terminal regression set: every SAMD5 peripheral test plus the firmware tests, suites in parallel.
-# Firmware tests need tools/wio_terminal/build_rust_firmware.sh to have been run.
+# Firmware tests need build_rust_firmware.sh and build_cpp_firmware.sh (same directory) to have been run.
 #   tools/wio_terminal/run_tests.sh [extra renode-test args]
 # JOBS sets the number of suites run at once (default 5; each one is a Renode process).
 # RESULTS sets the report directory (default output/wio_terminal/results).
@@ -16,4 +16,4 @@ RESULTS="${RESULTS:-$ROOT/output/wio_terminal/results}"
 mkdir -p "$RESULTS/logs"
 # No snapshot on failure: the C# models cannot be serialized and trying costs a minute. Logs are still saved.
 exec ./renode-test -j "${JOBS:-5}" -r "$RESULTS" --variable CREATE_SNAPSHOT_ON_FAIL:False \
-    tests/peripherals/SAMD5_*.robot tests/platforms/wio_terminal_rust*.robot "$@"
+    tests/peripherals/SAMD5_*.robot tests/platforms/wio_terminal_rust*.robot tests/platforms/wio_terminal_cpp.robot "$@"

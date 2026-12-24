@@ -1,0 +1,7 @@
+// wio_terminal_ot_boiler.repl plus the SerialUSB tap of wio_terminal_usbtap.repl, for the C++ firmware.
+using "./wio_terminal_ot_boiler.repl"
+
+usbSerialTap: UART.SAMD5_SerialWriteTap @ sysbus
+    cpu: cpu0
+    preinit:
+        include @platforms/cpus/atsamd5x/SAMD5_SerialWriteTap.cs

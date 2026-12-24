@@ -180,6 +180,24 @@ It starts erased (`0xFF`) and keeps its contents across `machine Reset`; the con
 - Code runs from the flash array as I/O memory, which is slower than RAM, and translated code is not invalidated when firmware reprograms code that it is executing.
 - Not modelled and reported with `PROGE` and `DONE` plus a warning in the log: `EP`, SmartEEPROM (`PARAM.SEE` is 0), the auxiliary/user pages, bank swap, power reduction, security bit, chip erase lock and ECC. Commands take no time.
 
+## C++ firmware status
+
+`wio-viessmann-open-therm` boots, stores its settings in the emulated flash, draws its screens and talks to the emulated
+boiler through its real TC/DMA driver (revision f9867b0, `new_opentherm_env`). Its log goes to `SerialUSB`; USB is not modelled, so
+`SAMD5_SerialWriteTap` hooks the write function instead.
+
+```
+tools/wio_terminal/build_cpp_firmware.sh
+./renode -e '$bin=@output/wio_terminal/cpp_new_opentherm_env.elf; $board=@platforms/boards/wio_terminal_usbtap_ot_boiler.repl; i @scripts/single-node/wio_terminal_cpp.resc; start'
+```
+
+- The `errorBlink` seen before M2 no longer happens: the stubs were enough. Its cause was not determined.
+- FreeRTOS's idle task never sleeps, so the emulator has to execute every cycle: about 12 s per emulated second at 120 MIPS.
+  The script sets 20 MIPS, about 3 s per emulated second with the same log.
+  Timers and buses keep their speed, but counted delay loops get longer: the one at the start of `main()` takes about 5 s.
+- Revisions without commit f9867b0 receive one answer and then only report `Capture timeout`. That is the firmware
+  bug this commit fixes (`Adafruit_ZeroDMA::abort()` clears the DMA trigger), not a fault of the emulation.
+
 ## Test
 
 ```

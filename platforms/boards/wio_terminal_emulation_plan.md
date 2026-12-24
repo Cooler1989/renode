@@ -15,6 +15,16 @@ Milestones are ordered from easiest to hardest. Each one says how the feature is
 **stubbed until it exists**, so later milestones are never blocked by earlier ones being
 imperfect.
 
+**Status 2026-12-24:** M0 to M11 are done, M12 and M13 are open. Where the implementation differs from the text below:
+
+- The models are connected by GPIO lines in `wio_terminal.repl` (EIC event -> EVSYS -> TC, requests -> DMAC), not by C# events.
+- M2 uses `SAMD5_Stub.cs` instead of a Python register file.
+- The firmware has a second OpenTherm driver since this plan was written (`ot-mfrq`, period/pulse-width capture). M8 to M11
+  cover both. The emulated boiler and thermostat replace the loopback of M11.1; the loopback examples were not run.
+- The receive queue of the USART is unlimited by default, the hardware's two characters are an option.
+- The older Rust driver waits 20 s for an answer, so the missing-answer test runs with `ot-mfrq` only.
+- Section 2 describes the state before this work.
+
 ---
 
 ## 1. Rules for every step
