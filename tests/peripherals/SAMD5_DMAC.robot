@@ -103,9 +103,12 @@ Should Transfer One Beat Per Trigger
     Pulse Trigger               0x38
     Register Should Be          Word  ${DST}  0x0000
     Register Should Be          Word  ${${WRB} + 0x52}  2
+    # ACTIVE: 2 beats left of channel 5
+    Register Should Be          DoubleWord  0x4100A030  0x00020500
     Pulse Trigger               0x38
     Register Should Be          Word  ${DST}  0x1111
     Register Should Be          Word  ${${WRB} + 0x52}  1
+    Register Should Be          DoubleWord  0x4100A030  0x00010500
     Line Should Be              irq4  False
     Pulse Trigger               0x38
     Register Should Be          Word  ${DST}  0x0001

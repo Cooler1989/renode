@@ -43,6 +43,7 @@ namespace Antmicro.Renode.Peripherals.DMA
             crcControl = 0;
             crcChecksum = 0;
             debugControl = 0;
+            active = 0;
             priorityControl = 0;
             interruptPendingId = 0;
             baseAddress = 0;
@@ -120,7 +121,8 @@ namespace Antmicro.Renode.Peripherals.DMA
                 case Registers.BusyChannels:
                     return Mask(x => x.Busy);
                 case Registers.Active:
-                    return 0;
+                    // The last channel that ran and how many beats of its block are left. A transfer takes no time: ABUSY is 0
+                    return active;
                 case Registers.BaseAddress:
                     return baseAddress;
                 case Registers.WriteBackAddress:
@@ -484,6 +486,7 @@ namespace Antmicro.Renode.Peripherals.DMA
             sysbus.WriteDoubleWord(address + 4, channel.Source);
             sysbus.WriteDoubleWord(address + 8, channel.Destination);
             sysbus.WriteDoubleWord(address + 12, channel.NextDescriptor);
+            active = ((uint)channel.Id << 8) | (channel.Remaining << 16);
         }
 
         private uint GetInterruptPending()
@@ -517,6 +520,7 @@ namespace Antmicro.Renode.Peripherals.DMA
         private uint crcControl;
         private uint crcChecksum;
         private uint debugControl;
+        private uint active;
         private uint priorityControl;
         private int interruptPendingId;
         private uint baseAddress;

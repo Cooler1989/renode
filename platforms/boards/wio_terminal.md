@@ -211,11 +211,33 @@ is written from the crate `seeed-erpc`. The station gets 192.168.77.2, the gatew
 Socket calls of a TCP or UDP client (`Socket`, `Bind`, `Connect`, `Send`, `Recv`, `Sendto`, `Recvfrom`, `Fcntl`, `Setsockopt`,
 `Close`) use sockets of the host, **on 127.0.0.1 only**: whatever address the firmware asks for, the traffic goes to this
 machine, so the emulated firmware cannot reach a real broker or Home Assistant. The one way around this is a program on this
-machine that forwards a port. TCP servers (`Listen`, `Accept`) are not modelled.
+machine that forwards a port.
+
+Servers work too (`Listen`, `Accept`, `Getpeername`, `Shutdown`, `Available`, `Errno`, keep-alive options): the firmware's port 4000 is
+127.0.0.1:4000. Several machines can have the same port with another `ListenAddress`, which has to be a loopback address. Who
+connects from 127.0.0.23 is 192.168.77.23 for the firmware.
+
+The coprocessor does one call at a time. **`accept`, `recv` and `send` on a blocking socket hold up all other calls,** until there is a
+connection, or data. An accepted socket is blocking, whatever the listening one is.
 
 - Access points: `RENODE-AP` (password `renode-password`) and the open `RENODE-OPEN`. `ClearAccessPoints`,
   `AddAccessPoint "name" "password" 6 -50`; `DropConnection` ends the association.
 - `MapPort 1883 18830` sends the firmware's traffic for port 1883 to port 18830 of this machine.
+- `MapListenPort 4000 14000`: the firmware's port 4000 is at 14000. With 0 at any free one, and `HostPort 4000` tells which.
+- Faults: `Hung true` (no answers until its power pin goes low), `DamageReplies 1` (the next one has a wrong bit), `ResetConnections`
+  (all TCP connections end with a reset), `DropConnection` (the access point is gone).
+- Time: on `wio_terminal.repl` the UART takes no time and each call 1 ms. **`wio_terminal_wifi_timing.repl` has the times measured on
+  a board,** and a receiver that holds three characters. The example `wifi_bench` of our BSP fork shows there what it shows on a
+  board (in brackets):
+
+  | | Interrupts | DMA |
+  |---|---|---|
+  | GetVersion, average | 1003 µs (1000) | 1002 µs (1000) |
+  | ScanGetAP, average | 20.00 ms (20.01) | 20.00 ms (20.03) |
+  | Interrupts per call | 35 and 1028 (the same) | 0 (0) |
+  | Failures of 60, others blocking 50 / 100 to 400 µs per ms | 10 / 60 (10 / 60) | 0 (0) |
+
+  How time depends on the size of an answer is a line through these two calls. Nothing is known about calls that go to the network.
 - `ConnectedTo`, `HasAddress`, `RequestsHandled`, `BadFrames`, `OpenSockets`, `BytesSent`, `BytesReceived` show its state.
 - Credentials: run `net_provision.elf` first (on `wio_terminal_semihosting.repl` to see its output), then `machine Reset`, load `wifi.elf`
   and set the vector table again. The flash keeps the settings. `tests/platforms/wio_terminal_rust_wifi.robot` does this.
@@ -346,7 +368,7 @@ The test is not listed in `tests/tests.yaml` because it needs your ELF. The flas
 - ADC: `analogRead()` waits forever.
 - TCC/RTC: they do not count. `analogWrite()` on a TCC pin does nothing.
 - Accelerometer, QSPI flash: transfers succeed but reads return 0.
-- RTL8720D: TCP servers and Bluetooth.
+- RTL8720D: Bluetooth, an access point of its own, `select`, `ioctl`, `getsockopt`, name lookups.
 
 ## If it hangs at boot
 

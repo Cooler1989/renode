@@ -28,6 +28,7 @@ wifi|bin|boiler_controller|boiler-simulation,log-uart,network-wifi
 mqtt|bin|boiler_controller|log-uart,ot-mfrq,network-wifi,net-mqtt,net-time,net-log|release
 wifi_scan|example|wifi_scan|
 net_provision|example|net_provision|nvs-samd
+wifi_tcp_echo|example|wifi_tcp_echo|
 "
 
 # Settings that net_provision writes: the access point of the emulated Wi-Fi coprocessor (RTL8720_ERPC.cs)

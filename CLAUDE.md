@@ -45,7 +45,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `platforms/cpus/atsamd5x/SAMD5_WDT.cs`, `SAMD5_RSTC.cs` | watchdog, reset controller (`RCAUSE`) |
 | `platforms/cpus/atsamd5x/SAMD5_SERCOM_SPI.cs` | SERCOM as SPI master with one device: LCD, microSD, header |
 | `platforms/cpus/atsamd5x/ILI9341.cs` | the display; `sysbus.sercom7.lcd SaveScreenshot @file.png` |
-| `platforms/cpus/atsamd5x/RTL8720_ERPC.cs` | the Wi-Fi coprocessor's eRPC interface: scan, connect, DHCP, client sockets mapped to 127.0.0.1 |
+| `platforms/cpus/atsamd5x/RTL8720_ERPC.cs` | the Wi-Fi coprocessor's eRPC interface: scan, connect, DHCP, client and server sockets mapped to 127.0.0.1, faults; its times on `wio_terminal_wifi_timing.repl` |
 | `platforms/cpus/atsamd5x/SAMD5_Stub.cs` | register-file stub used for every block that is not modelled |
 | `platforms/cpus/atsamd5x/SAMD5_SerialWriteTap.cs` | debugging aid: shows SerialUSB output by hooking the firmware's write function |
 | `scripts/pydev/samd5-clocks.py` | makes clock/oscillator status registers report ready |
@@ -144,8 +144,8 @@ interrupt.
   rather than RTT or semihosting).
 - ADC: conversions are always ready and read 0.
 - Accelerometer: bus transfers succeed but return zeros.
-- Wi-Fi: `rust_ot_wio` connects and has TCP/UDP client sockets, but every destination is 127.0.0.1 of this machine. Keep it
-  that way: the real MQTT broker and Home Assistant must stay out of reach. No TCP servers. The
+- Wi-Fi: `rust_ot_wio` connects and has TCP/UDP sockets, but every destination is 127.0.0.1 of this machine, and it listens
+  only on loopback addresses. Keep it that way: the real MQTT broker and Home Assistant must stay out of reach. The
   C++ firmware's Wi-Fi uses SERCOM1, where nothing is connected. No QSPI flash is attached.
 - In NVMCTRL: SmartEEPROM, user/aux pages, bank swap, security bit, ECC.
 

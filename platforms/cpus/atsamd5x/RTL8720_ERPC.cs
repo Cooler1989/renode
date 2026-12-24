@@ -23,24 +23,40 @@ namespace Antmicro.Renode.Peripherals.Wireless
     // Frame: length (u16), CRC-16 of the message (u16), message = version 1 | service | request | type (u32), sequence (u32),
     // arguments or results; little endian.
     //
-    // Answered: system version and ack, Wi-Fi on/off, MAC, scan, connect, disconnect, TCP/IP adapter, DHCP client and IP
-    // information, and the lwIP socket calls of a TCP or UDP client. There is no radio: access points are entries of a list,
-    // "connected" is a state.
+    // Answered: system version and ack, Wi-Fi on/off, MAC, scan, connect, disconnect, signal strength, last error, TCP/IP
+    // adapter, DHCP client, host name and IP information, and the lwIP socket calls of TCP and UDP clients and servers. There is
+    // no radio: access points are entries of a list, "connected" is a state.
+    //
+    // One call at a time, in the order of arrival, as Seeed's server does it. **A call that waits keeps all others waiting:**
+    // accept, recv, recvfrom and send on a socket that is not set to non-blocking. A failed call answers -1; errno tells why.
+    //
+    // A call takes ReplyTime, and ReplyTimePerByte for each byte of its answer. The defaults suit a UART that takes no time.
+    // platforms/boards/wio_terminal_wifi_timing.repl has the values measured on a board.
     //
     // Sockets are sockets of the host, on the loopback interface only: whatever address the firmware asks for, the traffic
-    // goes to 127.0.0.1, and UDP sockets are bound to 127.0.0.1. Nothing reaches the network, however the firmware is
-    // configured. MapPort sends a port to another one of the host. The host answers in its own time, not in virtual time.
+    // goes to 127.0.0.1. Nothing reaches the network, however the firmware is configured. MapPort sends a port to another one of
+    // the host. Sockets that the firmware binds are on ListenAddress, also a loopback address, at the same port or that of
+    // MapListenPort. Who connects from 127.0.0.N is 192.168.77.N for the firmware. The host answers in its own time, not in
+    // virtual time.
+    //
+    // Faults: Hung (no answers until CHIP_EN goes low), DamageReplies, ResetConnections, DropConnection.
     public class RTL8720_ERPC : IUART, IGPIOReceiver, IDisposable
     {
         public RTL8720_ERPC(IMachine machine)
         {
             // Replies are sent from a timer, not from within the write of the request
-            replyTimer = new LimitTimer(machine.ClockSource, 1000, this, "reply", 1, Direction.Ascending,
-                workMode: WorkMode.OneShot, eventEnabled: true);
-            replyTimer.LimitReached += SendReplies;
+            replyTimer = new LimitTimer(machine.ClockSource, 1000000000, this, "reply", 1, Direction.Ascending,
+                enabled: false, workMode: WorkMode.OneShot, eventEnabled: true);
+            replyTimer.LimitReached += ReplyTimerExpired;
             scanTimer = new LimitTimer(machine.ClockSource, 1000, this, "scan", 300, Direction.Ascending,
                 workMode: WorkMode.OneShot, eventEnabled: true);
-            scanTimer.LimitReached += () => scanning = false;
+            scanTimer.LimitReached += () =>
+            {
+                lock(sync)
+                {
+                    scanning = false;
+                }
+            };
             AddAccessPoint("RENODE-AP", "renode-password", 6, -48);
             AddAccessPoint("RENODE-OPEN", "", 36, -71);
             Reset();
@@ -64,14 +80,25 @@ namespace Antmicro.Renode.Peripherals.Wireless
                 this.Log(LogLevel.Warning, "GPIO input {0} out of range", number);
                 return;
             }
-            powered = value;
-            if(!value)
+            lock(sync)
             {
-                PowerDown();
+                powered = value;
+                if(!value)
+                {
+                    PowerDown();
+                }
             }
         }
 
         public void WriteChar(byte value)
+        {
+            lock(sync)
+            {
+                Accept(value);
+            }
+        }
+
+        private void Accept(byte value)
         {
             if(!powered)
             {
@@ -117,9 +144,32 @@ namespace Antmicro.Renode.Peripherals.Wireless
         // The access point goes away, as seen by the station
         public void DropConnection()
         {
-            connectedTo = null;
-            hasAddress = false;
-            CloseSockets();
+            lock(sync)
+            {
+                connectedTo = null;
+                hasAddress = false;
+                CloseSockets();
+            }
+        }
+
+        // All TCP connections end with a reset, for both sides. Listening sockets stay
+        public void ResetConnections()
+        {
+            lock(sync)
+            {
+                foreach(var socket in sockets.Values.Where(x => x.IsConnected))
+                {
+                    socket.IsReset = true;
+                    socket.Host.LingerState = new LingerOption(true, 0);
+                    socket.Host.Close();
+                }
+            }
+        }
+
+        // The next replies arrive with a wrong bit
+        public void DamageReplies(uint count)
+        {
+            repliesToDamage = count;
         }
 
         // The firmware's connections and datagrams to this port go to another port of the host
@@ -131,6 +181,48 @@ namespace Antmicro.Renode.Peripherals.Wireless
             }
             portMap[port] = hostPort;
         }
+
+        // A socket that the firmware binds to this port gets another port of the host; 0: a free one, see HostPort
+        public void MapListenPort(ushort port, ushort hostPort)
+        {
+            listenPortMap[port] = hostPort;
+        }
+
+        // Where on the host the firmware's port is now, 0 if nothing is bound to it
+        public int HostPort(ushort port)
+        {
+            lock(sync)
+            {
+                var socket = sockets.Values.FirstOrDefault(x => x.BoundPort == port && !x.IsConnected && !x.IsReset);
+                return socket == null ? 0 : ((IPEndPoint)socket.Host.LocalEndPoint).Port;
+            }
+        }
+
+        // For the sockets that the firmware binds. Several machines can have the same ports on 127.0.0.2, 127.0.0.3, ...
+        public string ListenAddress
+        {
+            get => listenAddress.ToString();
+            set
+            {
+                if(!IPAddress.TryParse(value, out var address) || address.AddressFamily != AddressFamily.InterNetwork || !IPAddress.IsLoopback(address))
+                {
+                    throw new RecoverableException("Only addresses of the loopback interface, 127.x.x.x: the emulated firmware stays on this machine");
+                }
+                listenAddress = address;
+            }
+        }
+
+        // Microseconds from the last byte of a request to the first of its reply
+        public uint ReplyTime { get; set; } = 1000;
+
+        // Nanoseconds, in addition
+        public uint ReplyTimePerByte { get; set; }
+
+        // It takes requests, but does not answer. Ends when CHIP_EN goes low
+        public bool Hung { get; set; }
+
+        // The name that the firmware gave for DHCP
+        public string HostName => hostName;
 
         public string FirmwareVersion { get; set; } = "2.1.3";
 
@@ -174,7 +266,14 @@ namespace Antmicro.Renode.Peripherals.Wireless
         private void PowerDown()
         {
             receiveBuffer.Clear();
-            replies.Clear();
+            requests.Clear();
+            current = null;
+            reply = null;
+            Hung = false;
+            repliesToDamage = 0;
+            hostName = "";
+            lastConnectError = 0;
+            error = 0;
             replyTimer.Enabled = false;
             scanTimer.Enabled = false;
             scanning = false;
@@ -185,36 +284,110 @@ namespace Antmicro.Renode.Peripherals.Wireless
 
         private void HandleMessage(byte[] message)
         {
-            var type = message[0];
-            var request = message[1];
-            var service = (Service)message[2];
-            if(type != Invocation)
+            if(message[0] != Invocation)
             {
-                this.Log(LogLevel.Debug, "Message of type {0} for {1}/{2}", type, service, request);
+                this.Log(LogLevel.Debug, "Message of type {0} for {1}/{2}", message[0], (Service)message[2], message[1]);
                 return;
             }
             RequestsHandled++;
-            var arguments = new Reader(message.Skip(MessageHeaderSize).ToArray());
+            requests.Enqueue(message);
+            if(current == null)
+            {
+                StartNextRequest();
+            }
+        }
+
+        private void StartNextRequest()
+        {
+            current = null;
+            if(requests.Count > 0)
+            {
+                current = requests.Dequeue();
+                waited = 0;
+                alreadySent = 0;
+                StartReplyTimer(ReplyTime * 1000UL);
+            }
+        }
+
+        private void StartReplyTimer(ulong nanoseconds)
+        {
+            replyTimer.Enabled = false;
+            replyTimer.Limit = Math.Max(nanoseconds, 1);
+            replyTimer.Value = 0;
+            replyTimer.Enabled = true;
+        }
+
+        private void ReplyTimerExpired()
+        {
+            byte[] frame;
+            lock(sync)
+            {
+                if(Hung || current == null)
+                {
+                    // It stays as it is until the power goes
+                    return;
+                }
+                if(reply == null)
+                {
+                    if(!TryExecuteCurrent(out reply))
+                    {
+                        waited++;
+                        StartReplyTimer(Millisecond);
+                        return;
+                    }
+                    if(reply == null)
+                    {
+                        StartNextRequest();
+                        return;
+                    }
+                    if(ReplyTimePerByte != 0)
+                    {
+                        StartReplyTimer((ulong)(FrameHeaderSize + reply.Length) * ReplyTimePerByte);
+                        return;
+                    }
+                }
+                frame = BitConverter.GetBytes((ushort)reply.Length).Concat(BitConverter.GetBytes(Crc16(reply))).Concat(reply).ToArray();
+                if(repliesToDamage > 0)
+                {
+                    repliesToDamage--;
+                    frame[frame.Length - 1] ^= 0x10;
+                }
+                reply = null;
+                StartNextRequest();
+            }
+            foreach(var b in frame)
+            {
+                CharReceived?.Invoke(b);
+            }
+        }
+
+        // False: the call waits. No reply: the call is not known, or damaged
+        private bool TryExecuteCurrent(out byte[] message)
+        {
+            message = null;
+            var request = current[1];
+            var service = (Service)current[2];
             byte[] results;
             try
             {
-                results = Execute(service, request, arguments);
+                results = Execute(service, request, new Reader(current.Skip(MessageHeaderSize).ToArray()));
             }
             catch(IndexOutOfRangeException)
             {
                 this.Log(LogLevel.Warning, "{0} request {1}: arguments are too short", service, request);
-                return;
+                return true;
+            }
+            if(results == Waiting)
+            {
+                return false;
             }
             if(results == null)
             {
                 this.Log(LogLevel.Warning, "{0} request {1} is not modelled, no reply", service, request);
-                return;
+                return true;
             }
-            var reply = new List<byte> { Reply, request, (byte)service, message[3] };
-            reply.AddRange(message.Skip(4).Take(4));
-            reply.AddRange(results);
-            replies.Enqueue(reply.ToArray());
-            replyTimer.Enabled = true;
+            message = new byte[] { Reply, request, (byte)service, current[3] }.Concat(current.Skip(4).Take(4)).Concat(results).ToArray();
+            return true;
         }
 
         private byte[] Execute(Service service, byte request, Reader arguments)
@@ -234,7 +407,7 @@ namespace Antmicro.Renode.Peripherals.Wireless
                 case Service.Wifi:
                     return ExecuteWifi(request, arguments);
                 case Service.TcpIp:
-                    return ExecuteTcpIp(request);
+                    return ExecuteTcpIp(request, arguments);
                 case Service.LwIp:
                     return ExecuteLwIp(request, arguments);
             }
@@ -254,6 +427,9 @@ namespace Antmicro.Renode.Peripherals.Wireless
                     return Result(connectedTo != null ? 0 : -1);
                 case 8: // MAC address as text with terminating zero, status
                     return Encoding.ASCII.GetBytes("02:52:4E:44:45:01\0").Concat(Result(0)).ToArray();
+                case 19: // signal strength of the access point, status
+                    var joined = accessPoints.FirstOrDefault(x => x.Ssid == connectedTo);
+                    return BitConverter.GetBytes((int)(joined?.Signal ?? 0)).Concat(Result(joined != null ? 0 : -1)).ToArray();
                 case 27: // on
                     // 1 = was already running
                     var status = wifiOn ? 1 : 0;
@@ -263,6 +439,8 @@ namespace Antmicro.Renode.Peripherals.Wireless
                     wifiOn = false;
                     DropConnection();
                     return Result(0);
+                case 49: // why the last connection failed
+                    return Result(lastConnectError);
                 case 64: // start of a scan
                     if(!wifiOn)
                     {
@@ -290,6 +468,7 @@ namespace Antmicro.Renode.Peripherals.Wireless
             var password = arguments.ReadByte() == 0 ? arguments.ReadString() : "";
             DropConnection();
             var accessPoint = accessPoints.FirstOrDefault(x => x.Ssid == ssid);
+            lastConnectError = accessPoint == null ? NoSuchNetwork : accessPoint.Password != password ? WrongPassword : 0;
             if(!wifiOn || accessPoint == null || accessPoint.Password != password)
             {
                 this.Log(LogLevel.Info, "Connection to '{0}' refused: {1}", ssid,
@@ -301,7 +480,7 @@ namespace Antmicro.Renode.Peripherals.Wireless
             return 0;
         }
 
-        private byte[] ExecuteTcpIp(byte request)
+        private byte[] ExecuteTcpIp(byte request, Reader arguments)
         {
             switch(request)
             {
@@ -319,6 +498,13 @@ namespace Antmicro.Renode.Peripherals.Wireless
                     hasAddress = false;
                     CloseSockets();
                     return Result(0);
+                case 15: // set the host name
+                    arguments.ReadUInt32(); // interface
+                    hostName = arguments.ReadString();
+                    return Result(0);
+                case 16: // the host name
+                    var name = Encoding.UTF8.GetBytes(hostName);
+                    return BitConverter.GetBytes(name.Length).Concat(name).Concat(Result(0)).ToArray();
             }
             return null;
         }
@@ -327,30 +513,51 @@ namespace Antmicro.Renode.Peripherals.Wireless
         {
             switch(request)
             {
-                case 18: // socket
-                    return Result(OpenSocket(arguments.ReadInt32(), arguments.ReadInt32()));
+                case 1: // accept. The address of the caller does not come back: getpeername has it
+                    var accepted = WithSocket(arguments, AcceptConnection);
+                    return accepted == null ? Waiting : BitConverter.GetBytes((uint)SockAddrSize).Concat(Result(accepted.Value)).ToArray();
                 case 2: // bind
-                    return Result(WithSocket(arguments, socket => Bind(socket, arguments)));
-                case 7: // setsockopt: the options have no equivalent worth passing on
-                    return Result(WithSocket(arguments, socket => 0));
+                    return Result(WithSocket(arguments, socket => Bind(socket, arguments)).Value);
+                case 3: // shutdown: 0 = no more receiving, 1 = no more sending, 2 = both
+                    return Result(WithSocket(arguments, socket =>
+                    {
+                        socket.Host.Shutdown((SocketShutdown)Math.Min(arguments.ReadUInt32(), 2));
+                        return 0;
+                    }).Value);
+                case 4: // getpeername
+                    return Address(arguments, socket => ToGuest(socket.Host.RemoteEndPoint as IPEndPoint ?? throw new SocketException((int)SocketError.NotConnected)));
+                case 5: // getsockname
+                    return Address(arguments, socket => new IPEndPoint(Station, socket.BoundPort));
+                case 7: // setsockopt
+                    return Result(WithSocket(arguments, socket => SetOption(socket, arguments)).Value);
                 case 8: // close
                     return Result(CloseSocket(arguments.ReadInt32()));
+                case 10: // listen
+                    return Result(WithSocket(arguments, socket =>
+                    {
+                        socket.Host.Listen(arguments.ReadInt32());
+                        this.Log(LogLevel.Info, "Port {0} is at {1}", socket.BoundPort, socket.Host.LocalEndPoint);
+                        return 0;
+                    }).Value);
+                case 11: // bytes that can be read
+                    return Result(WithSocket(arguments, socket => socket.Host.Available).Value);
                 case 9: // connect
-                    return Result(WithSocket(arguments, socket => ConnectSocket(socket, arguments)));
+                    return Result(WithSocket(arguments, socket => ConnectSocket(socket, arguments)).Value);
                 case 12: // recv
                     return Receive(arguments, false);
                 case 14: // recvfrom
                     return Receive(arguments, true);
                 case 15: // send
-                    return Result(WithSocket(arguments, socket =>
-                    {
-                        var data = arguments.ReadBinary();
-                        return CountSent(socket.Host.Send(data));
-                    }));
+                    var sent = WithSocket(arguments, socket => Send(socket, arguments));
+                    return sent == null ? Waiting : Result(sent.Value);
                 case 17: // sendto
-                    return Result(WithSocket(arguments, socket => SendTo(socket, arguments)));
-                case 23: // fcntl: the sockets never block
-                    return Result(WithSocket(arguments, socket => 0));
+                    return Result(WithSocket(arguments, socket => SendTo(socket, arguments)).Value);
+                case 18: // socket
+                    return Result(OpenSocket(arguments.ReadInt32(), arguments.ReadInt32()));
+                case 23: // fcntl
+                    return Result(WithSocket(arguments, socket => ControlSocket(socket, arguments)).Value);
+                case 24: // errno
+                    return Result(error);
             }
             this.Log(LogLevel.Warning, "Socket call {0} is not modelled, answering -1", request);
             return Result(-1);
@@ -373,13 +580,18 @@ namespace Antmicro.Renode.Peripherals.Wireless
             {
                 host = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
             }
-            host.Blocking = false;
+            return AddSocket(new GuestSocket { Host = host, IsStream = type == SockStream });
+        }
+
+        private int AddSocket(GuestSocket socket)
+        {
+            socket.Host.Blocking = false;
             var descriptor = 0;
             while(sockets.ContainsKey(descriptor))
             {
                 descriptor++;
             }
-            sockets.Add(descriptor, new GuestSocket { Host = host, IsStream = type == SockStream });
+            sockets.Add(descriptor, socket);
             return descriptor;
         }
 
@@ -387,6 +599,7 @@ namespace Antmicro.Renode.Peripherals.Wireless
         {
             if(!sockets.TryGetValue(descriptor, out var socket))
             {
+                error = BadDescriptor;
                 return -1;
             }
             sockets.Remove(descriptor);
@@ -403,13 +616,19 @@ namespace Antmicro.Renode.Peripherals.Wireless
             sockets.Clear();
         }
 
-        // The first argument is the socket. A failure is -1, as from lwIP.
-        private int WithSocket(Reader arguments, Func<GuestSocket, int> action)
+        // The first argument is the socket. A failure is -1, as from lwIP. Nothing (null), only from actions that can wait: not yet.
+        private int? WithSocket(Reader arguments, Func<GuestSocket, int?> action)
         {
             var descriptor = arguments.ReadInt32();
             if(!sockets.TryGetValue(descriptor, out var socket))
             {
                 this.Log(LogLevel.Debug, "Socket {0} is not open", descriptor);
+                error = BadDescriptor;
+                return -1;
+            }
+            if(socket.IsReset)
+            {
+                error = ConnectionReset;
                 return -1;
             }
             try
@@ -420,18 +639,130 @@ namespace Antmicro.Renode.Peripherals.Wireless
             {
                 this.Log(e.SocketErrorCode == SocketError.WouldBlock ? LogLevel.Noisy : LogLevel.Info,
                     "Socket {0}: {1}", descriptor, e.SocketErrorCode);
+                error = Errors.TryGetValue(e.SocketErrorCode, out var number) ? number : InputOutputError;
                 return -1;
             }
         }
 
-        private int Bind(GuestSocket socket, Reader arguments)
+        // An action that has to wait for the host. `timeout` in milliseconds of virtual time, 0 = none
+        private int? OrWait(bool canWait, uint timeout, Func<int> action)
+        {
+            try
+            {
+                return action();
+            }
+            catch(SocketException e) when(e.SocketErrorCode == SocketError.WouldBlock && canWait && (timeout == 0 || waited < timeout))
+            {
+                return null;
+            }
+        }
+
+        private int? Bind(GuestSocket socket, Reader arguments)
         {
             var port = arguments.ReadAddress().Port;
-            socket.Host.Bind(new IPEndPoint(IPAddress.Loopback, port));
+            socket.Host.Bind(new IPEndPoint(listenAddress, listenPortMap.TryGetValue((ushort)port, out var hostPort) ? hostPort : port));
+            // 0: any port, and the host has chosen it
+            socket.BoundPort = port != 0 ? port : ((IPEndPoint)socket.Host.LocalEndPoint).Port;
             return 0;
         }
 
-        private int ConnectSocket(GuestSocket socket, Reader arguments)
+        private int? AcceptConnection(GuestSocket listener)
+        {
+            return OrWait(!listener.IsNonBlocking, 0, () =>
+            {
+                var host = listener.Host.Accept();
+                host.NoDelay = true;
+                // As with lwIP, it is blocking, whatever the listening socket is
+                var descriptor = AddSocket(new GuestSocket { Host = host, IsStream = true, IsConnected = true, BoundPort = listener.BoundPort });
+                this.Log(LogLevel.Info, "Port {0}: {1} is connected as socket {2}", listener.BoundPort, host.RemoteEndPoint, descriptor);
+                return descriptor;
+            });
+        }
+
+        private int? Send(GuestSocket socket, Reader arguments)
+        {
+            var data = arguments.ReadBinary();
+            var canWait = !socket.IsNonBlocking && (arguments.ReadInt32() & DontWait) == 0;
+            return OrWait(canWait, 0, () =>
+            {
+                do
+                {
+                    alreadySent += CountSent(socket.Host.Send(data, alreadySent, data.Length - alreadySent, SocketFlags.None));
+                }
+                while(canWait && alreadySent < data.Length);
+                return alreadySent;
+            });
+        }
+
+        private int? ControlSocket(GuestSocket socket, Reader arguments)
+        {
+            switch(arguments.ReadInt32())
+            {
+                case GetFlags:
+                    return socket.IsNonBlocking ? NonBlocking : 0;
+                case SetFlags:
+                    socket.IsNonBlocking = (arguments.ReadInt32() & NonBlocking) != 0;
+                    return 0;
+            }
+            error = InvalidArgument;
+            return -1;
+        }
+
+        // Keep-alive goes to the host's socket, where `ss -o` shows it. The other options have no equivalent worth passing on.
+        private int? SetOption(GuestSocket socket, Reader arguments)
+        {
+            var level = arguments.ReadInt32();
+            var option = arguments.ReadInt32();
+            var value = arguments.ReadBinary();
+            if(value.Length < 4 || !socket.IsStream)
+            {
+                return 0;
+            }
+            var number = BitConverter.ToInt32(value, 0);
+            if(level == SocketLevel && option == KeepAlive)
+            {
+                socket.Host.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, number);
+            }
+            else if(level == TcpLevel)
+            {
+                switch(option)
+                {
+                    case KeepAliveIdleMilliseconds:
+                        socket.Host.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, Math.Max(1, number / 1000));
+                        break;
+                    case KeepAliveIdle:
+                        socket.Host.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, number);
+                        break;
+                    case KeepAliveInterval:
+                        socket.Host.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, number);
+                        break;
+                    case KeepAliveCount:
+                        socket.Host.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, number);
+                        break;
+                }
+            }
+            return 0;
+        }
+
+        // Answer with an address: the address, its length, status
+        private byte[] Address(Reader arguments, Func<GuestSocket, IPEndPoint> get)
+        {
+            var address = new IPEndPoint(IPAddress.Any, 0);
+            var result = WithSocket(arguments, socket =>
+            {
+                address = get(socket);
+                return 0;
+            });
+            return BitConverter.GetBytes((uint)SockAddrSize).Concat(ToBytes(address)).Concat(BitConverter.GetBytes((uint)SockAddrSize)).Concat(Result(result.Value)).ToArray();
+        }
+
+        private static byte[] ToBytes(IPEndPoint address)
+        {
+            return new byte[] { SockAddrSize, AfInet, (byte)(address.Port >> 8), (byte)address.Port }
+                .Concat(address.Address.GetAddressBytes()).Concat(new byte[8]).ToArray();
+        }
+
+        private int? ConnectSocket(GuestSocket socket, Reader arguments)
         {
             var guest = arguments.ReadAddress();
             var host = ToHost(guest);
@@ -445,18 +776,22 @@ namespace Antmicro.Renode.Peripherals.Wireless
             {
                 socket.Host.Blocking = false;
             }
+            socket.IsConnected = true;
             this.Log(LogLevel.Info, "Connected to {0}, asked for {1}", host, guest);
             return 0;
         }
 
-        private int SendTo(GuestSocket socket, Reader arguments)
+        private int? SendTo(GuestSocket socket, Reader arguments)
         {
             var data = arguments.ReadBinary();
             arguments.ReadInt32(); // flags
             var guest = arguments.ReadAddress();
-            var host = ToHost(guest);
-            // An answer has to come from the address the firmware sent to
-            socket.Peers[host.Port] = guest;
+            if(!socket.Callers.TryGetValue(guest, out var host))
+            {
+                host = ToHost(guest);
+                // An answer has to come from the address the firmware sent to
+                socket.Peers[host.Port] = guest;
+            }
             return CountSent(socket.Host.SendTo(data, host));
         }
 
@@ -467,42 +802,67 @@ namespace Antmicro.Renode.Peripherals.Wireless
             var result = WithSocket(arguments, socket =>
             {
                 var buffer = new byte[Math.Min(arguments.ReadUInt32(), MaximumReceiveSize)];
+                var canWait = !socket.IsNonBlocking && (arguments.ReadInt32() & DontWait) == 0;
+                if(withAddress)
+                {
+                    arguments.ReadUInt32(); // size of the address
+                }
+                var timeout = arguments.ReadUInt32();
                 int count;
                 if(socket.IsStream)
                 {
-                    count = socket.Host.Receive(buffer);
+                    var received = OrWait(canWait, timeout, () => socket.Host.Receive(buffer));
+                    if(received == null)
+                    {
+                        return null;
+                    }
+                    count = received.Value;
                 }
                 else
                 {
                     if(!socket.Host.IsBound)
                     {
+                        error = InvalidArgument;
                         return -1;
                     }
                     EndPoint sender = new IPEndPoint(IPAddress.Any, 0);
                     try
                     {
-                        count = socket.Host.ReceiveFrom(buffer, ref sender);
+                        var received = OrWait(canWait, timeout, () => socket.Host.ReceiveFrom(buffer, ref sender));
+                        if(received == null)
+                        {
+                            return null;
+                        }
+                        count = received.Value;
                     }
                     catch(SocketException e) when(e.SocketErrorCode == SocketError.MessageSize)
                     {
                         // The rest of a longer datagram is lost, as with lwIP
                         count = buffer.Length;
                     }
-                    var hostPort = ((IPEndPoint)sender).Port;
-                    from = socket.Peers.TryGetValue(hostPort, out var guest) ? guest : new IPEndPoint(Gateway, hostPort);
+                    var caller = (IPEndPoint)sender;
+                    if(!socket.Peers.TryGetValue(caller.Port, out from))
+                    {
+                        // Somebody the firmware has not written to. Its answer goes back there, whatever MapPort says
+                        from = ToGuest(caller);
+                        socket.Callers[from] = caller;
+                    }
                 }
                 data = buffer.Take(count).ToArray();
                 BytesReceived += (ulong)count;
                 return count;
             });
+            if(result == null)
+            {
+                return Waiting;
+            }
             IEnumerable<byte> reply = BitConverter.GetBytes(data.Length).Concat(data);
             if(withAddress)
             {
-                var address = new byte[] { SockAddrSize, AfInet, (byte)(from.Port >> 8), (byte)from.Port }
-                    .Concat(from.Address.GetAddressBytes()).Concat(new byte[8]).ToArray();
+                var address = ToBytes(from);
                 reply = reply.Concat(BitConverter.GetBytes(address.Length)).Concat(address).Concat(BitConverter.GetBytes(address.Length));
             }
-            return reply.Concat(Result(result)).ToArray();
+            return reply.Concat(Result(result.Value)).ToArray();
         }
 
         private int CountSent(int count)
@@ -511,7 +871,15 @@ namespace Antmicro.Renode.Peripherals.Wireless
             return count;
         }
 
-        // The only place that makes an address of the host: always loopback
+        // 127.0.0.1 is the gateway. Others are in the firmware's network, so that it can tell them apart
+        private static IPEndPoint ToGuest(IPEndPoint host)
+        {
+            var address = Gateway.GetAddressBytes();
+            address[3] = host.Address.GetAddressBytes()[3];
+            return new IPEndPoint(new IPAddress(address), host.Port);
+        }
+
+        // Makes an address of the host for what the firmware sends: always loopback. The other one is ListenAddress
         private IPEndPoint ToHost(IPEndPoint guest)
         {
             return new IPEndPoint(IPAddress.Loopback, portMap.TryGetValue((ushort)guest.Port, out var port) ? port : guest.Port);
@@ -544,19 +912,6 @@ namespace Antmicro.Renode.Peripherals.Wireless
             return BitConverter.GetBytes(records.Count).Concat(records).Concat(Result(0)).ToArray();
         }
 
-        private void SendReplies()
-        {
-            while(replies.Count > 0)
-            {
-                var message = replies.Dequeue();
-                var frame = BitConverter.GetBytes((ushort)message.Length).Concat(BitConverter.GetBytes(Crc16(message))).Concat(message);
-                foreach(var b in frame)
-                {
-                    CharReceived?.Invoke(b);
-                }
-            }
-        }
-
         private static byte[] Result(int value)
         {
             return BitConverter.GetBytes(value);
@@ -572,14 +927,48 @@ namespace Antmicro.Renode.Peripherals.Wireless
         private string connectedTo;
 
         private readonly List<byte> receiveBuffer = new List<byte>();
-        private readonly Queue<byte[]> replies = new Queue<byte[]>();
+        // Requests that have to wait, the one that is worked on, and its answer
+        private readonly Queue<byte[]> requests = new Queue<byte[]>();
+        private byte[] current;
+        private byte[] reply;
+        // Of the current request: milliseconds, and bytes
+        private uint waited;
+        private int alreadySent;
+        private uint repliesToDamage;
+        private string hostName = "";
+        private int lastConnectError;
+        // errno of the last call that failed
+        private int error;
+        private IPAddress listenAddress = IPAddress.Loopback;
         private readonly List<AccessPoint> accessPoints = new List<AccessPoint>();
         [Transient]
         private readonly Dictionary<int, GuestSocket> sockets = new Dictionary<int, GuestSocket>();
         private readonly Dictionary<ushort, ushort> portMap = new Dictionary<ushort, ushort>();
+        private readonly Dictionary<ushort, ushort> listenPortMap = new Dictionary<ushort, ushort>();
         private readonly LimitTimer replyTimer;
         private readonly LimitTimer scanTimer;
+        // The monitor, the CPU's thread
+        private readonly object sync = new object();
 
+        private const ulong Millisecond = 1000000;
+        private const int NoSuchNetwork = 1;
+        private const int WrongPassword = 3;
+        private const int DontWait = 0x08;
+        private const int GetFlags = 3;
+        private const int SetFlags = 4;
+        private const int NonBlocking = 1;
+        private const int SocketLevel = 0xFFF;
+        private const int KeepAlive = 8;
+        private const int TcpLevel = 6;
+        private const int KeepAliveIdleMilliseconds = 2;
+        private const int KeepAliveIdle = 3;
+        private const int KeepAliveInterval = 4;
+        private const int KeepAliveCount = 5;
+        // errno, from lwIP's errno.h
+        private const int InputOutputError = 5;
+        private const int BadDescriptor = 9;
+        private const int InvalidArgument = 22;
+        private const int ConnectionReset = 104;
         private const int FrameHeaderSize = 4;
         private const int MessageHeaderSize = 8;
         private const int ScanRecordSize = 62;
@@ -593,7 +982,24 @@ namespace Antmicro.Renode.Peripherals.Wireless
         // The reply has to fit the 16-bit length of a frame; the firmware asks for much less
         private const uint MaximumReceiveSize = 1460;
 
+        // Instead of an answer: the call has to wait
+        private static readonly byte[] Waiting = new byte[0];
+
         private static readonly IPAddress Gateway = new IPAddress(new byte[] { 192, 168, 77, 1 });
+        private static readonly IPAddress Station = new IPAddress(new byte[] { 192, 168, 77, 2 });
+
+        private static readonly Dictionary<SocketError, int> Errors = new Dictionary<SocketError, int>
+        {
+            { SocketError.WouldBlock, 11 },
+            { SocketError.InvalidArgument, InvalidArgument },
+            { SocketError.Shutdown, 32 },
+            { SocketError.AddressAlreadyInUse, 98 },
+            { SocketError.ConnectionAborted, 103 },
+            { SocketError.ConnectionReset, ConnectionReset },
+            { SocketError.NotConnected, 107 },
+            { SocketError.TimedOut, 110 },
+            { SocketError.ConnectionRefused, 111 },
+        };
 
         private class AccessPoint
         {
@@ -607,8 +1013,16 @@ namespace Antmicro.Renode.Peripherals.Wireless
         {
             public Socket Host;
             public bool IsStream;
+            public bool IsConnected;
+            public bool IsNonBlocking;
+            // By ResetConnections: Host is closed
+            public bool IsReset;
+            // As the firmware knows it, 0 = not bound
+            public int BoundPort;
             // port of the host -> address the firmware used
             public readonly Dictionary<int, IPEndPoint> Peers = new Dictionary<int, IPEndPoint>();
+            // address the firmware sees -> who sent a datagram without being asked
+            public readonly Dictionary<IPEndPoint, IPEndPoint> Callers = new Dictionary<IPEndPoint, IPEndPoint>();
         }
 
         private class Reader

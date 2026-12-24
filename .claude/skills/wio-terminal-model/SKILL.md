@@ -39,4 +39,4 @@ Section 1 of `platforms/boards/wio_terminal_emulation_plan.md` has the rules. Th
   repository: ask), then the port, and compare both step by step.
 - Emulation is held to real time. For long scenarios in tests: `emulation SetGlobalAdvanceImmediately true`.
 - Arguments of Robot keywords are text: `${timeout * 4}` repeats it. Convert first.
-- Host sockets (`RTL8720_ERPC.cs`) go to 127.0.0.1 only, in one place (`ToHost`). Keep it that way.
+- Host sockets (`RTL8720_ERPC.cs`) go to 127.0.0.1 only, in one place (`ToHost`), and listen only on loopback addresses (`ListenAddress`). Keep it that way.

@@ -1,0 +1,14 @@
+// Wio Terminal whose Wi-Fi coprocessor is as slow as the real one. Measured on a board by the example wifi_bench of our BSP fork
+// (atsamd_wio, boards/wio_terminal/examples/README.md), which shows the same numbers here, see "Wi-Fi" in wio_terminal.md.
+using "platforms/boards/wio_terminal.repl"
+
+sercom0:
+    // GCLK0, which the BSP gives this SERCOM
+    ClockFrequency: 120000000
+    LineBaudRate: 614400
+    ReceiveBufferSize: 2
+
+// GetVersion takes 1000 us with 33 bytes on the wire, ScanGetAP 20.0 ms with 1026: a line through these two points
+rtl8720:
+    ReplyTime: 402
+    ReplyTimePerByte: 2260

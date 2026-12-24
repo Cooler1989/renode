@@ -165,3 +165,69 @@ Should Reset On SWRST
     Register Should Be          DoubleWord  0x00  0
     Register Should Be          DoubleWord  0x04  0
     Register Should Be          Byte  0x18  0
+
+Characters Should Take Their Time With A Clock
+    Create Machine              enable=False
+    # 614400 baud of 120 MHz: fractional, 16 samples, BAUD = 12, FP = 2 (12.207). A character is 16.3 us
+    Execute Command             sysbus.uart ClockFrequency 120000000
+    Set Register                DoubleWord  0x04  0x00030000
+    Set Register                Word  0x0C  0x400C
+    Set Register                DoubleWord  0x00  0x40102006
+    ${rate}=                    Execute Command  sysbus.uart BaudRate
+    Should Be Equal As Integers  ${rate}  612245
+    Create Terminal Tester      sysbus.uart
+    # one in the shift register, one in DATA
+    Set Register                Byte  0x28  0x41
+    Register Should Be          Byte  0x18  0x01
+    Set Register                Byte  0x28  0x0A
+    Register Should Be          Byte  0x18  0x00
+    Execute Command             emulation RunFor "0.000016"
+    Register Should Be          Byte  0x18  0x00
+    Execute Command             emulation RunFor "0.000001"
+    Register Should Be          Byte  0x18  0x01
+    Execute Command             emulation RunFor "0.000015"
+    Register Should Be          Byte  0x18  0x01
+    Execute Command             emulation RunFor "0.000001"
+    # TXC
+    Register Should Be          Byte  0x18  0x03
+    Wait For Line On Uart       A  timeout=0  pauseEmulation=true
+
+Should Hold Three Characters As The Chip Does
+    Create Machine              enable=False
+    Execute Command             sysbus.uart ClockFrequency 120000000
+    Execute Command             sysbus.uart ReceiveBufferSize 2
+    Set Register                DoubleWord  0x04  0x00030000
+    Set Register                Word  0x0C  0x400C
+    Set Register                DoubleWord  0x00  0x40102006
+    # they are sent all at once, and arrive one after the other
+    Receive                     0x31  0x32  0x33
+    Register Should Be          Byte  0x18  0x01
+    Execute Command             emulation RunFor "0.000017"
+    Register Should Be          Byte  0x18  0x05
+    Execute Command             emulation RunFor "0.0001"
+    Register Should Be          Word  0x1A  0
+    Register Should Be          Byte  0x28  0x31
+    Register Should Be          Byte  0x28  0x32
+    Register Should Be          Byte  0x28  0x33
+    # a fourth one costs the third
+    Receive                     0x31  0x32  0x33  0x34
+    Execute Command             emulation RunFor "0.0001"
+    Register Should Be          Word  0x1A  0x04
+    Register Should Be          Byte  0x28  0x31
+    Register Should Be          Byte  0x28  0x32
+    Register Should Be          Byte  0x28  0x34
+
+Should Not Understand Another Baud Rate
+    Create Machine              enable=False
+    Execute Command             sysbus.uart ClockFrequency 120000000
+    Execute Command             sysbus.uart LineBaudRate 614400
+    Set Register                DoubleWord  0x04  0x00030000
+    # 576923
+    Set Register                Word  0x0C  0x000D
+    Set Register                DoubleWord  0x00  0x40102006
+    Receive                     0x31
+    Execute Command             emulation RunFor "0.0001"
+    # FERR
+    Register Should Be          Word  0x1A  0x02
+    ${value}=                   Execute Command  sysbus ReadByte 0x41012028
+    Should Not Be Equal As Integers  ${value}  0x31

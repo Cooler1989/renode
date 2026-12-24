@@ -1,6 +1,6 @@
 // A Wio Terminal with the firmware of the egs debug probe (~/projects/embedded_gdb_server, firmware/wio-terminal). Nothing is on its
-// SWD pins; the variants wio_probe_*.repl connect a target.
-using "platforms/boards/wio_terminal.repl"
+// SWD pins; the variants wio_probe_*.repl connect a target. The radio is as slow as the real one.
+using "platforms/boards/wio_terminal_wifi_timing.repl"
 
 // The probe's clock. The model does not follow GCLK: the firmware runs this timer from 48 MHz / 3.
 tc0:
