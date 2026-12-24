@@ -1,0 +1,19 @@
+:name: Seeed Wio Terminal, C++ firmware with a heating boiler
+:description: wio-viessmann-open-therm with its real OpenTherm driver and a boiler that heats; see platforms/boards/wio_terminal.md.
+
+# Before: tools/wio_terminal/build_cpp_firmware.sh
+$bin?=@output/wio_terminal/cpp_new_opentherm_env.elf
+$board=@platforms/boards/wio_terminal_usbtap_ot_boiler.repl
+include @scripts/single-node/wio_terminal_cpp.resc
+
+# IDs that the firmware reads
+boiler SetValue 27 0
+boiler SetValue 127 0
+boiler Simulate true
+# The firmware sends no setpoint until the boiler reports CH mode, and 16 degrees as soon as it no longer does. So it needs a boiler
+# that starts on a setpoint of its own and reports CH mode between burns, too. Whether the real one does both is not verified.
+boiler InternalSetpoint 45
+boiler ChModeFollowsEnable true
+
+# Closes the room thermostat contact (BCM3, PA16)
+gpioA OnGPIO 16 false

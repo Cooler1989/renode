@@ -147,8 +147,26 @@ and return (28) temperature, burner starts (116) and burner hours (120, 123).
 - Waiting is shortened: the heating loop and the pause between two burns run 6 times faster than in reality, cooling of the
   tank 20 times. `UseRealTimes` turns that off.
 - `SetParameter "ChPowerLimit" 20000` changes the boiler; the names are in `BoilerThermalModel.cs`.
+- `InternalSetpoint 45` is the CH setpoint until the firmware writes one (default 16, as in the reference: nothing to heat).
+- `ChModeFollowsEnable true` reports "CH mode" in the status as long as heating is enabled, not only while the burner heats.
 - Hours in less time: `emulation SetGlobalAdvanceImmediately true` runs as fast as the PC can, without changing the results. With MQTT
   the broker and Home Assistant still use real time, so their time axis is then compressed.
+
+#### C++ firmware
+
+```bash
+tools/wio_terminal/build_cpp_firmware.sh
+./renode --disable-xwt --console -e 'i @scripts/single-node/wio_terminal_cpp_boiler.resc; start'
+```
+
+Switch heating on with the 5-way switch on the first page: one press wakes the display, `switch_up` = on, `switch_right` = one degree
+more (from 16), `switch_press` = confirm. `Press` and `Release` have to be about 0.25 s apart, e.g.
+`sysbus.gpioD.switch_up Press`. The script closes the room thermostat contact (PA16).
+
+The firmware sends no setpoint before the boiler reports CH mode, and after a burn it sends 16 degrees if the boiler reports CH mode
+as off. With a boiler that behaves like the reference (CH mode only while the burner heats) it therefore never starts, or heats only
+once. The script sets both options above for this reason. That the real boiler does the same is an assumption: it has not been measured.
+See also section 5.3 of `boiler_simulation_ot_mock/doc/ot_master_comparison/README.md`. `rust_ot_wio` needs neither option.
 
 This checks the protocol and the timer/DMA logic. Edge slew, noise and the analog side of the adapter are not modelled.
 

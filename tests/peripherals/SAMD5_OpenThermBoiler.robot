@@ -180,3 +180,35 @@ Should Leave A Removed Value Unknown
     Execute Command             ${BOILER} RemoveValue 28
     Run For                     5
     Run Keyword And Expect Error  *No value for data ID 28*  Execute Command  ${BOILER} GetValue 28
+
+Should Start On Its Internal Setpoint Until It Gets One
+    Create Machine
+    Execute Command             ${BOILER} Simulate true
+    # Only the status: CH enabled, no setpoint. With the 16 degrees of the reference nothing happens
+    Execute Command             ${THERMOSTAT} SetRequest 0 0 0x100
+    Run For                     10
+    Text Should Be              Flame          False
+    Execute Command             ${BOILER} InternalSetpoint 45
+    Wait Until Flame Is         True  5
+    # A setpoint from the bus replaces it, also when the property is set again
+    Request                     0x100  20  50
+    Run For                     5
+    Execute Command             ${BOILER} InternalSetpoint 60
+    Run For                     5
+    Text Should Be              Flame          False
+
+Should Report CH Mode Between Burns If Told To
+    Create Machine
+    Execute Command             ${BOILER} Simulate true
+    Set Temperature             25  50
+    Request                     0x100  45  50
+    Run For                     5
+    Text Should Be              Flame          False
+    Number Should Be            GetValue 0     0
+    Execute Command             ${BOILER} ChModeFollowsEnable true
+    Run For                     1
+    Number Should Be            GetValue 0     2
+    # Not while CH is off
+    Request                     0x0  45  50
+    Run For                     5
+    Number Should Be            GetValue 0     0

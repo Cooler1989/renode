@@ -50,9 +50,10 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `scripts/single-node/wio_terminal_sdcard.resc` | inserts a card image (`$sdimage`) into the microSD slot |
 | `scripts/single-node/wio_terminal_mqtt.resc` | `rust_ot_wio` with an emulated boiler and an MQTT broker on this machine |
 | `scripts/single-node/wio_terminal_cpp.resc` | C++ firmware with the SerialUSB tap |
+| `scripts/single-node/wio_terminal_cpp_boiler.resc` | the same with a boiler that heats |
 | `tests/peripherals/SAMD5_*.robot` | peripheral tests, no firmware needed (listed in `tests/tests.yaml`) |
 | `tests/platforms/wio_terminal_rust*.robot` | `rust_ot_wio` tests (need the built ELFs), one file per topic so they run in parallel; shared keywords in `tests/platforms/wio_terminal_common/` |
-| `tests/platforms/wio_terminal_cpp.robot` | C++ firmware: boot, reading the boiler (needs the built ELF) |
+| `tests/platforms/wio_terminal_cpp*.robot` | C++ firmware: boot, reading the boiler, heating (needs the built ELF) |
 | `tests/platforms/wio_terminal.robot` | smoke test: waits for a line on Serial1 (needs your ELF) |
 | `tools/wio_terminal/build_rust_firmware.sh` | builds the `rust_ot_wio` variants into `output/wio_terminal/<variant>.elf` |
 | `tools/wio_terminal/build_cpp_firmware.sh` | builds the C++ firmware's committed HEAD into `output/wio_terminal/cpp_<env>.elf` |

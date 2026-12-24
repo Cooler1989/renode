@@ -78,6 +78,10 @@ The boiler heats in this session (`$simulate=false` before `i` for fixed values)
 `cmd/ch_enable true`, then watch `sysbus.boiler Flame`, `FlowTemperature`, `BurnerStarts`; `TapFlow 6` draws hot water. After
 `SetValue 25` the temperature goes on from there. `emulation SetGlobalAdvanceImmediately true` runs faster than real time.
 
+C++ firmware with a heating boiler: `wio_terminal_cpp_boiler.resc`. It needs a boiler that reports CH mode while heating is enabled
+(`ChModeFollowsEnable`), otherwise it heats once at most; whether the real boiler does that is not measured. Do not take
+`wio-viessmann-open-therm/wio_logs_*.log` as evidence: they show the old simulator, not the boiler.
+
 Values are f8.8: degrees times 256. Judge by what reached `sysbus.boiler`, not only by what the firmware reports.
 
 Normal in the log: `OT-FAIL ... st=UNKID` (the emulated boiler does not have that ID), `Time sync failed: no reply` (no time
@@ -89,7 +93,7 @@ Renode: the monitor's own `sleep` stops the emulation.
 ## Tests
 
 ```bash
-tools/wio_terminal/run_tests.sh      # everything, about 2 minutes, 5 suites at once (about 1.2 GB each)
+tools/wio_terminal/run_tests.sh      # everything, 2 to 4 minutes, 5 suites at once (about 1.2 GB each)
 PATH=$PWD/.venv/bin:$HOME/.dotnet:$PATH ./renode-test tests/platforms/wio_terminal_rust_mqtt.robot   # one suite
 ```
 

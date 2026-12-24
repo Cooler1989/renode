@@ -247,6 +247,24 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
         }
 
+        // CH setpoint until the firmware writes ID 1
+        public double InternalSetpoint
+        {
+            get => internalSetpoint;
+            set
+            {
+                internalSetpoint = value;
+                if(!values.ContainsKey(1))
+                {
+                    boiler.ChSetpoint = value;
+                }
+            }
+        }
+
+        // When the slave status has "CH mode": false = while the burner heats the CH loop, as in the reference;
+        // true = as soon as the master enables CH, except during DHW
+        public bool ChModeFollowsEnable { get; set; }
+
         // Hot water drawn from the tank in litres per minute
         public double TapFlow
         {
@@ -375,7 +393,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private void PublishSimulation()
         {
             // Slave status: bit 1 CH mode, 2 DHW mode, 3 flame. The fault bits stay as they were set
-            var status = (boiler.Mode == BoilerThermalModel.HeatMode.Ch ? 2 : 0) | (boiler.Mode == BoilerThermalModel.HeatMode.Dhw ? 4 : 0)
+            var chMode = boiler.Mode == BoilerThermalModel.HeatMode.Ch
+                || (ChModeFollowsEnable && boiler.ChEnabled && boiler.Mode != BoilerThermalModel.HeatMode.Dhw);
+            var status = (chMode ? 2 : 0) | (boiler.Mode == BoilerThermalModel.HeatMode.Dhw ? 4 : 0)
                 | (boiler.Flame ? 8 : 0);
             values.TryGetValue(0, out var oldStatus);
             Publish(0, (ushort)((oldStatus & ~0xE) | status));
@@ -565,6 +585,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             Connections[0].Set(active != outputIdleHigh);
         }
 
+        private double internalSetpoint = 16;
         private bool outputIdleHigh;
         private bool driving;
         private bool lineActive;
