@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Exceptions;
@@ -21,7 +22,7 @@ namespace Antmicro.Renode.Peripherals.MTD
     //
     // Transfers take no time. Erasing and programming take the typical times of the W25Q16JV, unless Timing is switched off.
     // Not modelled: DMA requests, interrupts, dual and quad transfers other than the one that starts XIP.
-    public class RP2040_SSI : RP2040_Peripheral
+    public class RP2040_SSI : RP2040_Peripheral, IDisposable
     {
         public RP2040_SSI(IMachine machine, RP2040_GPIO gpio, MappedMemory flash, string uniqueId = "E6616407E3000001") : base(machine)
         {
@@ -66,6 +67,30 @@ namespace Antmicro.Renode.Peripherals.MTD
                     uniqueId[i] = (byte)(number >> (56 - 8 * i));
                 }
             }
+        }
+
+        // The flash is written to this file when the machine goes away, and at `Save`
+        public void SaveTo(string path)
+        {
+            savePath = path;
+        }
+
+        public void Save()
+        {
+            if(savePath == null)
+            {
+                return;
+            }
+            // Via a second file: the old contents stay if this is interrupted
+            var temporary = savePath + ".new";
+            File.WriteAllBytes(temporary, flash.ReadBytes(0, (int)flash.Size));
+            File.Move(temporary, savePath, overwrite: true);
+        }
+
+        public void Dispose()
+        {
+            Save();
+            savePath = null;
         }
 
         // Erase and program times as on the chip
@@ -415,6 +440,7 @@ namespace Antmicro.Renode.Peripherals.MTD
 
         private uint Address => (uint)(((input[1] << 16) | (input[2] << 8) | input[3]) % flash.Size);
 
+        private string savePath;
         private bool pendingReceive;
         private bool selected;
         private bool writeEnabled;

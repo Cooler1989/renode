@@ -34,6 +34,7 @@ cpu0: CPU.CortexM @ sysbus
         include @platforms/cpus/rp2040/RP2040_SIO.cs
         include @platforms/cpus/rp2040/RP2040_Flash.cs
         include @platforms/cpus/rp2040/RP2040_RTT.cs
+        include @platforms/cpus/rp2040/LocalGdbServer.cs
 
 cpu1: CPU.CortexM @ sysbus
     cpuType: "cortex-m0+"

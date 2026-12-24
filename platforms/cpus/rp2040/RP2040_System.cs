@@ -177,22 +177,21 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
         }
 
-        // Core 1 is changed when both cores stand still, at the end of the current time slice
+        // Core 1 is changed when both cores stand still, at the end of the current time slice. The pause is an internal one, so
+        // that GDB does not take it for a stop.
         private void HoldCore1(bool hold)
         {
             machine.LocalTimeSource.ExecuteInNearestSyncedState(_ =>
             {
-                if(hold)
+                if(!hold)
                 {
-                    core1.IsHalted = true;
+                    core1.IsHalted = false;
+                    return;
+                }
+                using(machine.ObtainPausedState(true))
+                {
                     core1.Reset();
                     core1.IsHalted = true;
-                }
-                else
-                {
-                    // Reset() has also paused the core
-                    core1.IsHalted = false;
-                    core1.Resume();
                 }
             });
         }

@@ -10,15 +10,36 @@ The firmware runs as released: from the chip's real boot ROM, out of a 2 MB flas
 export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH
 tools/pico_w/fetch_bootrom.sh                     # once: boot ROM into output/pico_w/
 tools/pico_w/build_firmware.sh                    # egs-boot, egs-probe, ex01, ex02 into output/pico_w/*.elf
-tools/pico_w/make_flash.py -o /tmp/pico.bin output/pico_w/egs-boot.elf output/pico_w/egs-probe.elf
-
-./renode --disable-xwt --console --plain -e '$flash=@/tmp/pico.bin; $rttlog=@/tmp/pico.rtt; i @scripts/single-node/pico_w.resc; start'
-defmt-print -e output/pico_w/egs-probe.elf < /tmp/pico.rtt
+tools/pico_w/run.sh output/pico_w/egs-probe.elf   # start it and show its log; Ctrl-C ends it
 
 tools/pico_w/run_tests.sh                         # all tests; or name some suites
 ```
 
-The log is what the firmware writes to RTT, taken out of RAM by the model `rtt`. `defmt-print` needs the ELF file that runs.
+The log is what the firmware writes to RTT, taken out of RAM by the model `rtt` and decoded with `defmt-print`.
+
+## Developing firmware
+
+`run.sh` can be cargo's runner. Then `cargo run --release` in `embedded_gdb_server` builds a program and starts it here instead of on a
+board, with nothing changed there:
+
+```bash
+export CARGO_TARGET_THUMBV6M_NONE_EABI_RUNNER=~/projects/renode-pico-w/tools/pico_w/run.sh
+cd ~/projects/embedded_gdb_server/bin/egs-probe && cargo run --release
+```
+
+It puts the bootloader in front of a program that is linked behind it. Options (`run.sh --help`): `--flash IMAGE` keeps the flash from
+one run to the next, `--serial ID`, `--for SECONDS`, `-e COMMAND` for the monitor, `--renode-log`.
+
+**GDB:** `run.sh --gdb FIRMWARE.elf` waits at the reset vector. In a second terminal:
+
+```bash
+gdb-multiarch output/pico_w/egs-probe.elf -ex 'target remote 127.0.0.1:3333'
+```
+
+Each core is a thread. Use `hbreak` for code in flash. GDB complains about addresses in the boot ROM (`not in symtab`); that is harmless.
+The server listens on 127.0.0.1 only (`machine StartLocalGdbServer`); Renode's own `StartGdbServer` would listen on all interfaces.
+
+**Without `run.sh`:** make an image with `make_flash.py` and include `scripts/single-node/pico_w.resc`, as `run.sh` and the tests do.
 
 ## Files
 
@@ -33,8 +54,9 @@ The log is what the firmware writes to RTT, taken out of RAM by the model `rtt`.
 | `platforms/cpus/rp2040/RP2040_SIO.cs` | GPIO for the cores, FIFOs between them, spinlocks, dividers |
 | `platforms/cpus/rp2040/RP2040_Flash.cs` | flash interface with the W25Q16JV behind it |
 | `platforms/cpus/rp2040/RP2040_RTT.cs` | reads the RTT log, as a debug probe does |
+| `platforms/cpus/rp2040/LocalGdbServer.cs` | GDB server on 127.0.0.1 |
 | `scripts/single-node/pico_w.resc` | starts the board from a flash image |
-| `tools/pico_w/` | boot ROM, firmware builds, flash images, tests |
+| `tools/pico_w/` | runner, boot ROM, firmware builds, flash images, tests |
 
 The models were written for this board from the RP2040 datasheet, the SVD and `embassy-rp`.
 [matgla/Renode_RP2040](https://github.com/matgla/Renode_RP2040) was read for comparison; no code was taken from it.

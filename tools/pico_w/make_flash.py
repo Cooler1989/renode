@@ -35,12 +35,15 @@ def main():
     number = lambda text: int(text, 0)
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("files", nargs="+", metavar="FILE[@OFFSET]")
-    p.add_argument("-o", "--output", required=True)
+    p.add_argument("-o", "--output")
+    p.add_argument("--first", action="store_true", help="only print the lowest address the files use")
     p.add_argument("--into", metavar="IMAGE", help="start from this image")
     p.add_argument("--base", type=number, default=0x10000000)
     p.add_argument("--size", type=number, default=0x200000)
     p.add_argument("--fill", type=number, default=0xFF)
     args = p.parse_args()
+    if not args.first and not args.output:
+        p.error("-o is needed")
 
     if args.into:
         with open(args.into, "rb") as f:
@@ -50,6 +53,7 @@ def main():
     else:
         image = bytearray([args.fill]) * args.size
 
+    first = args.base + args.size
     for name in args.files:
         name, _, offset = name.partition("@")
         with open(name, "rb") as f:
@@ -67,7 +71,11 @@ def main():
             if start < 0 or start + len(content) > args.size:
                 sys.exit(f"{name}: 0x{address:08X} (+{len(content)}) is outside the flash")
             image[start:start + len(content)] = content
+            first = min(first, address)
 
+    if args.first:
+        print(f"0x{first:08x}")
+        return
     with open(args.output, "wb") as f:
         f.write(image)
 

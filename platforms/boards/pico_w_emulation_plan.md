@@ -3,7 +3,7 @@
 **Goal:** develop and test the egs-probe firmware without hardware. The hub tests use the same board.
 Each milestone ends with its own robot test, the full regression set and one commit. The release files run unchanged.
 
-**Status 2026-12-24:** M0 and M1 done. Requirements seen from outside, and what the firmware uses of each block, are in the firmware repo:
+**Status 2026-12-24:** M0 to M2 done. Requirements seen from outside, and what the firmware uses of each block, are in the firmware repo:
 `~/projects/embedded_gdb_server/docs/plan/08-renode-requirements.md` (called "08" here).
 
 ## Rules for every step
