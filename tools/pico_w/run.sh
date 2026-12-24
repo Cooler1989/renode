@@ -82,6 +82,8 @@ script="$work/run.resc"
     echo "\$bootrom=@$OUT/bootrom.bin"
     echo "\$board=@$ROOT/platforms/boards/$board.repl"
     echo "i @$ROOT/scripts/single-node/pico_w.resc"
+    # A board that needs a second machine brings its own script
+    [ ! -f "$ROOT/scripts/single-node/$board.resc" ] || [ "$board" = pico_w ] || echo "i @$ROOT/scripts/single-node/$board.resc"
     echo "sysbus LoadSymbolsFrom @$elf"
     [ -z "$serial" ] || echo "sysbus.ssi UniqueId \"$serial\""
     [ -z "$image" ] || echo "sysbus.ssi SaveTo @$image"

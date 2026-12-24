@@ -1,0 +1,16 @@
+:name: Target for the Pico W: Wio Terminal
+:description: Creates a Wio Terminal beside a Pico W that was started with the board pico_w_wio_target.repl, and connects its SWD and Serial1. Include it after pico_w.resc.
+
+mach create "target"
+machine LoadPlatformDescription @platforms/boards/wio_terminal.repl
+
+# Its Serial1 (header pins 8 and 10) on the probe's UART
+emulation CreateUARTHub "serial"
+connector Connect sysbus.sercom2 serial
+
+mach set $name
+sysbus.target Connect "target"
+connector Connect sysbus.uart1 serial
+
+# One machine after the other: the target stands still while the probe looks into it
+emulation SetGlobalSerialExecution true

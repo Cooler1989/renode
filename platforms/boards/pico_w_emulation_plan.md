@@ -3,7 +3,7 @@
 **Goal:** develop and test the egs-probe firmware without hardware. The hub tests use the same board.
 Each milestone ends with its own robot test, the full regression set and one commit. The release files run unchanged.
 
-**Status 2026-12-24:** M0 to M7a done. Requirements seen from outside, and what the firmware uses of each block, are in the firmware repo:
+**Status 2026-12-24:** M0 to M8 and M10 done. M9 (USB) is on hold, M11 waits for a firmware that needs it. Requirements seen from outside, and what the firmware uses of each block, are in the firmware repo:
 `~/projects/embedded_gdb_server/docs/plan/08-renode-requirements.md` (called "08" here).
 
 ## Rules for every step
@@ -24,6 +24,17 @@ Each milestone ends with its own robot test, the full regression set and one com
   interrupts cannot be switched off, and flash transfers run on a clocked thread, which their authors blame for hangs. All models
   here are written new, from the datasheet, the SVD and `embassy-rp`.
 
+- **M10 needed no change in Renode.** The debug registers are worked out in the probe's machine and become halts, hooks and register accesses
+  of the target. For single steps this reaches into private fields of Renode's cores, because the public functions pause the machine,
+  which cannot be done in the middle of a time slice. If they are renamed, connecting the target fails with a message.
+- **Found on the way:** Renode's `cortex-m4f` answers with the CPUID of a Cortex-M7 (`0x411FC272`). The probe gets the chip's own.
+- **Real time, as 08 asks (RT1):** two probes for ten minutes, 5870 questions, none lost, at worst 1.5 % off over 10 s, on a computer that
+  was busy with other things. Not kept with a target that never sleeps, see `pico_w.md`.
+- **`ping` is not answered,** although 08 asks for it (RN6 and the first check of level 1): the firmware's network stack is built without
+  that (`auto-icmp-echo-reply` of smoltcp), and the bench has seen the same ("the probe never answers ping", trace of 2026-12-19). The
+  tests measure the discovery question instead: about 2 ms.
+- **Waiting for the flash is skipped, not simulated.** The boot ROM asks for its status thousands of times during an erase, which made a
+  swap of two images 80 times slower than real time. The core now gets the time of its wait at once.
 - **PIO speed, measured in M5:** 2.7 million instructions per second of this PC's time, with moving pins and DMA. The Wi-Fi chip's
   firmware (3.7 million) takes 1.3 s. Virtual time stands still meanwhile, so no time limit of the driver is touched. No shortcut needed.
   With the Wi-Fi chip's model and the driver, switching the chip on takes 1.5 to 4 s of real time.

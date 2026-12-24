@@ -1,0 +1,11 @@
+// The Pico W with an emulated Wio Terminal (SAMD51P19A) on its SWD pins: GP2 SWCLK, GP3 SWDIO, GP6 nRESET. The Wio Terminal is a machine
+// of its own, "target", which scripts/single-node/pico_w_wio_target.resc creates and connects.
+using "platforms/boards/pico_w.repl"
+
+target: Miscellaneous.RP2040_SWDMachineTarget @ sysbus
+    preinit:
+        include @platforms/cpus/rp2040/RP2040_SWDMachineTarget.cs
+
+swd: Miscellaneous.RP2040_SWDPort @ sysbus
+    gpio: gpio
+    target: target

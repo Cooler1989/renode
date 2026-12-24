@@ -283,6 +283,73 @@ def test_update(network):
     probe.end()
 
 
+CHIP = ("--chip", "ATSAMD51P19A")
+TARGET_ELF = f"{BUILD}/target.elf"
+
+
+def test_target(network):
+    """egs with an emulated Wio Terminal behind the probe: identify, flash and verify, run with RTT output"""
+    probe = Probe(network, extra=("--target", "wio"))
+    probe.join()
+    info = probe.egs("info")
+    print("  " + "\n  ".join(info.strip().splitlines()))
+    assert "0x2ba01477" in info and "0x410fc241" in info, info
+    began = time.monotonic()
+    answer = probe.egs("flash", *CHIP, "--verify", TARGET_ELF, timeout=100)
+    print(f"  flashed in {time.monotonic() - began:.1f} s: {answer.strip().splitlines()[-1]}")
+    # The vectors, as they are in the program
+    with open("/tmp/target.bin", "wb"):
+        run("objcopy", "-I", "elf32-little", "-O", "binary", TARGET_ELF, "/tmp/target.bin")
+    dump = probe.egs("read", *CHIP, "0x0", "16")
+    words = re.findall(r"\b[0-9a-f]{8}\b", dump.split(":", 1)[-1])[:4]
+    assert b"".join(int(w, 16).to_bytes(4, "little") for w in words) == open("/tmp/target.bin", "rb").read(16), dump
+
+    began = time.monotonic()
+    running = subprocess.Popen([EGS, "run", *CHIP, "--probe", probe.address, TARGET_ELF], stdout=open("/tmp/run.txt", "w"),
+                               stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        until("RTT output", lambda: "target: tick 20\n" in open("/tmp/run.txt").read(), 60)
+    except AssertionError as e:
+        raise AssertionError(f"{e}\n{open('/tmp/run.txt').read()[-1500:]}")
+    finally:
+        running.send_signal(signal.SIGINT)
+        running.wait(10)
+    print(f"  run: RTT output after {time.monotonic() - began:.1f} s")
+    ticks = [int(n) for n in re.findall(r"target: tick (\d+)", open("/tmp/run.txt").read())]
+    assert ticks == list(range(ticks[0], ticks[0] + len(ticks))), ticks
+    assert probe.log().count("egs-probe starting after") == 1
+    print("  " + speed(failed=False).strip().replace("\n", "\n  "))
+    probe.end()
+
+
+def test_target_gdb(network):
+    """GDB through the probe: breakpoint, backtrace, registers, step, continue, floating point, reset"""
+    probe = Probe(network, extra=("--target", "wio"))
+    probe.join()
+    probe.egs("flash", *CHIP, TARGET_ELF, timeout=100)
+    server = subprocess.Popen([EGS, "gdb", *CHIP, "--probe", probe.address], stdout=open("/tmp/server.txt", "w"), stderr=subprocess.STDOUT,
+                              start_new_session=True)
+    until("GDB server", lambda: "3333" in open("/tmp/server.txt").read(), 20)
+    commands = ["target extended-remote :3333", "monitor reset halt", "print/x $pc", "break tick", "continue", "print n", "continue",
+                "print n", "backtrace", "finish", "print counter", "stepi", "stepi", "info registers pc", "print third",
+                "delete", "tbreak tick if n == 9", "continue", "print n", "detach"]
+    try:
+        out = run("gdb-multiarch", "-q", "-batch", *sum((["-ex", c] for c in ["set pagination off", *commands]), []), TARGET_ELF, timeout=90,
+                  check=False)
+    finally:
+        server.send_signal(signal.SIGINT)
+        server.wait(10)
+    open(f"{probe.out}/gdb.txt", "w").write(out + "\n---- server\n" + open("/tmp/server.txt").read())
+    out = out.replace("n@entry=", "")
+    # Without the lowest bit, which only says that it is Thumb code
+    vector = next(int(line.split()[0], 16) for line in run("nm", TARGET_ELF).splitlines() if line.endswith(" reset")) & ~1
+    for expected in (f"$1 = {vector:#x}", "Breakpoint 1, tick (n=1)", "$2 = 1", "Breakpoint 1, tick (n=2)", "$3 = 2", "in main ()",
+                     "Value returned is $4 = 7", "$5 = 2", "$6 = 0.333333343", "tick (n=9)", "$7 = 9"):
+        assert expected in out, f"no {expected!r} in\n{out}"
+    print("  " + speed(failed=False).strip().replace("\n", "\n  "))
+    probe.end()
+
+
 def write_key(path, seed):
     with open(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600), "w") as f:
         f.write(seed.hex() + "\n")

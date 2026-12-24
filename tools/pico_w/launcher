@@ -123,6 +123,8 @@ class Probe:
         ask(f"$bootrom=@{a.bootrom}")
         ask(f"$board=@{a.board}")
         ask("include @scripts/single-node/pico_w.resc", timeout=120)
+        if a.target == "wio":
+            ask("include @scripts/single-node/pico_w_wio_target.resc", timeout=120)
         ask(f"sysbus.ssi UniqueId {quoted(a.serial)}")
         ask(f"sysbus.ssi SaveTo @{a.flash}")
         for number in (0, 1):
@@ -230,7 +232,8 @@ def arguments():
     p.add_argument("--out", required=True, help="folder for logs")
     p.add_argument("--ssid", help="the only Wi-Fi network there is; without it, the one the probe looks for is there")
     p.add_argument("--password", default="")
-    p.add_argument("--target", metavar="NAME", help="what is on the SWD pins: `dummy`, memory and identification registers")
+    p.add_argument("--target", metavar="NAME", help="what is on the SWD pins and the UART: `wio`, an emulated Wio Terminal; `dummy`, only "
+                   "memory and identification registers")
     p.add_argument("--capture", metavar="FILE", help="record the probe's frames, for Wireshark")
     p.add_argument("-e", dest="commands", metavar="COMMAND", action="append", default=[], help="for Renode's monitor, before the start")
     p.add_argument("--bootrom", default=os.path.join(ROOT, "output/pico_w/bootrom.bin"))
@@ -251,7 +254,7 @@ def arguments():
     # Renode would create a TAP that is missing, if need be through sudo. That must never happen.
     if not os.path.exists(f"/sys/class/net/{a.tap}/tun_flags"):
         fail(f"there is no TAP {a.tap}; it has to be made before, in a container or network namespace")
-    boards = {None: "pico_w", "dummy": "pico_w_dummy_target"}
+    boards = {None: "pico_w", "dummy": "pico_w_dummy_target", "wio": "pico_w_wio_target"}
     if a.target not in boards:
         fail(f"unknown target {a.target}")
     a.board = os.path.join(ROOT, f"platforms/boards/{boards[a.target]}.repl")
