@@ -142,8 +142,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 SetEnables(1, Combine(enables[1], register, value));
                 break;
             case 0x50:
-                cores[Current].Overflow &= (value & 4) == 0;
-                cores[Current].Underflow &= (value & 8) == 0;
+                // Any write clears both flags, also of 0. The SVD says "write 1 to clear", but the boot ROM of core 1 always leaves
+                // ROE set, and embassy-rp's interrupt handler, which works on the chip, writes 0.
+                cores[Current].Overflow = false;
+                cores[Current].Underflow = false;
                 UpdateInterrupts();
                 break;
             case 0x54:

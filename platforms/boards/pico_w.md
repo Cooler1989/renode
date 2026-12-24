@@ -10,10 +10,10 @@ The firmware runs as released: from the chip's real boot ROM, out of a 2 MB flas
 export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH
 tools/pico_w/fetch_bootrom.sh                     # once: boot ROM into output/pico_w/
 tools/pico_w/build_firmware.sh                    # egs-boot, egs-probe, ex01, ex02 into output/pico_w/*.elf
-tools/pico_w/make_flash.py -o /tmp/pico.bin output/pico_w/ex01.elf
+tools/pico_w/make_flash.py -o /tmp/pico.bin output/pico_w/egs-boot.elf output/pico_w/egs-probe.elf
 
 ./renode --disable-xwt --console --plain -e '$flash=@/tmp/pico.bin; $rttlog=@/tmp/pico.rtt; i @scripts/single-node/pico_w.resc; start'
-defmt-print -e output/pico_w/ex01.elf < /tmp/pico.rtt
+defmt-print -e output/pico_w/egs-probe.elf < /tmp/pico.rtt
 
 tools/pico_w/run_tests.sh                         # all tests; or name some suites
 ```

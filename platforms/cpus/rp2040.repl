@@ -154,6 +154,7 @@ usbDpram: Memory.MappedMemory @ sysbus 0x50100000
     size: 0x1000
 
 usb: Miscellaneous.RP2040_Stub @ sysbus 0x50110000
+    quiet: true
 
 pio0: Miscellaneous.RP2040_Stub @ sysbus 0x50200000
     resetValues: "0x04=0x0F000F00,0x3C=4"

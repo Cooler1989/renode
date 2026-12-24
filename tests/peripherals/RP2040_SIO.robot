@@ -51,5 +51,8 @@ Reading An Empty FIFO Should Be Noticed
     Create Chip
     Should Read                 0xD0000058  0
     Should Read                 0xD0000050  0xA
-    Write                       0xD0000050  8
+    Property Should Be          sysbus.sio IRQ0  GPIO: set
+    # Any write clears the flags: embassy-rp writes 0
+    Write                       0xD0000050  0
     Should Read                 0xD0000050  2
+    Property Should Be          sysbus.sio IRQ0  GPIO: unset

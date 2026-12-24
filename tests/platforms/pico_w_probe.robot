@@ -1,0 +1,42 @@
+*** Comments ***
+The released firmware of the egs debug probe: bootloader and egs-probe, without a network, a target or a host on USB.
+
+*** Settings ***
+Resource                        pico_w_common/pico_w.resource
+Test Teardown                   Run Keywords  Test Teardown  AND  Remove Pico Files
+
+*** Keywords ***
+Start Probe
+    Start Pico                  ${BUILD}/egs-boot.elf  ${BUILD}/egs-probe.elf  log_of=${BUILD}/egs-probe.elf
+    # Virtual time need not keep to real time here
+    Execute Command             emulation SetGlobalAdvanceImmediately true
+
+*** Test Cases ***
+Probe Should Start On Both Cores
+    Start Probe
+    Execute Command             sysbus.ssi UniqueId "E660000000000001"
+    Run For                     0.5
+    Log Should Contain          egs-probe starting after: power-on  serial E660000000000001  settings: none stored
+    ...                         Wi-Fi: no network set  board pico-w
+    # These two come from core 1
+    Log Should Contain          DAP engine ready  UART: rate finder times to
+    Log Should Not Contain      ERROR  panicked
+
+Probe Should Feed Its Watchdog
+    # The limit is 8 s, and it is fed only while both cores show signs of life
+    Start Probe
+    Run For                     20
+    ${resets}=                  Execute Command  sysbus.watchdog Resets
+    Should Be Equal As Integers  ${resets}  0
+    ${log}=                     Read Log
+    Should Contain X Times      ${log}  egs-probe starting after  1
+
+Bootloader Without Firmware Should Go To The USB Bootloader
+    Start Pico                  ${BUILD}/egs-boot.elf
+    Run For                     0.5
+    # The boot ROM's USB bootloader, reached through a watchdog reset by the ROM itself
+    ${resets}=                  Execute Command  sysbus.watchdog Resets
+    Should Be Equal As Integers  ${resets}  1
+    ${pc}=                      Execute Command  cpu0 PC
+    ${pc}=                      Convert To Integer  ${pc.strip()}
+    Should Be True              ${pc} < 0x4000 or 0x20000000 <= ${pc} < 0x20042000
