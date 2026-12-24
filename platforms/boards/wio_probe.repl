@@ -1,0 +1,13 @@
+// A Wio Terminal with the firmware of the egs debug probe (~/projects/embedded_gdb_server, firmware/wio-terminal). Nothing is on its
+// SWD pins; the variants wio_probe_*.repl connect a target.
+using "platforms/boards/wio_terminal.repl"
+
+// The probe's clock. The model does not follow GCLK: the firmware runs this timer from 48 MHz / 3.
+tc0:
+    frequency: 16000000
+
+// The probe's log, read out of RAM as a debugger does
+rtt: Miscellaneous.RP2040_RTT @ sysbus
+    memory: sram0
+    preinit:
+        include @platforms/cpus/rp2040/RP2040_RTT.cs

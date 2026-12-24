@@ -1,0 +1,23 @@
+:name: Wio Terminal as an egs probe
+:description: The firmware of the egs debug probe, without windows. Its RTT log goes to $rttlog. Set $bin (and $rttlog) before including.
+
+# $bin:    the firmware, an ELF file linked behind Seeed's bootloader (which is not here)
+# $rttlog: raw RTT output, for defmt-print -e $bin
+# $board:  the board, or one of its variants wio_probe_*.repl with a target
+$name?="wio_probe"
+$vtor?=0x4000
+$rttlog?=@wio_probe.rtt
+$board?=@platforms/boards/wio_probe.repl
+
+using sysbus
+mach create $name
+machine LoadPlatformDescription $board
+
+# Loaded once: like the chip's, the flash keeps its contents over a reset
+sysbus LoadELF $bin
+macro reset
+"""
+    cpu0 VectorTableOffset $vtor
+"""
+runMacro $reset
+rtt CreateFileBackend $rttlog
