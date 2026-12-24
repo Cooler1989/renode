@@ -1,5 +1,6 @@
 *** Variables ***
 ${SOURCE}                       ${CURDIR}/../../platforms/cpus/atsamd5x/SAMD5_PORT.cs
+${INTERFACE}                    ${CURDIR}/../../platforms/cpus/rp2040/ISWDPins.cs
 ${BASE}                         0x41008000
 ${DIR}                          0x41008000
 ${DIRSET}                       0x41008008
@@ -20,6 +21,7 @@ Create Machine
     ...  port: GPIOPort.SAMD5_PORT @ sysbus ${BASE}
     ...  ${SPACE*4}3 -> led@0
     ...  ${SPACE*4}preinit:
+    ...  ${SPACE*8}include '${INTERFACE}'
     ...  ${SPACE*8}include '${SOURCE}'
     ...  led: Miscellaneous.LED @ port 3
     ...  """
@@ -143,3 +145,48 @@ Should Route Peripheral Output To Pad
     Set Register                Byte  0x41008043  0x02
     ${state}=                   Execute Command  sysbus.port.led State
     Should Contain              ${state}  True
+
+Words And Bytes Should Do The Same
+    # Whole words take a short way through the model, bytes go through its registers
+    FOR  ${set}  ${clear}  ${toggle}  ${value}  IN
+    ...  0x41008008  0x41008004  0x4100800C  0x41008000
+    ...  0x41008018  0x41008014  0x4100801C  0x41008010
+        Create Machine
+        Set Register            DoubleWord  ${set}  0xA5C3F00F
+        Register Should Be      DoubleWord  ${value}  0xA5C3F00F
+        Set Register            DoubleWord  ${clear}  0x00C30001
+        Set Register            DoubleWord  ${toggle}  0xFF000000
+        Register Should Be      DoubleWord  ${value}  0x5A00F00E
+        Register Should Be      DoubleWord  ${set}  0x5A00F00E
+        Set Register            DoubleWord  ${value}  0x0
+        FOR  ${i}  ${byte}  IN  0  0x0F  1  0xF0  2  0xC3  3  0xA5
+            Set Register        Byte  ${{hex(${set} + ${i})}}  ${byte}
+        END
+        Register Should Be      DoubleWord  ${value}  0xA5C3F00F
+        Set Register            Byte  ${{hex(${clear} + 2)}}  0xC3
+        Set Register            Byte  ${clear}  0x01
+        Set Register            Byte  ${{hex(${toggle} + 3)}}  0xFF
+        Register Should Be      DoubleWord  ${value}  0x5A00F00E
+        Register Should Be      Byte  ${{hex(${value} + 1)}}  0xF0
+        Execute Command         Clear
+    END
+
+Should Let Others Drive A Pin And Let Go Of It
+    Create Machine
+    # pin 7: input with a pull-up
+    Set Register                Byte  0x41008047  0x06
+    Set Register                DoubleWord  ${OUTSET}  0x80
+    In Bit Should Be            7  1
+    Execute Command             sysbus.port OnGPIO 7 false
+    In Bit Should Be            7  0
+    # Nobody drives it now: the pull again. Null cannot be given in the monitor.
+    Execute Command             python "self.Machine['sysbus.port'].SetExternal(7, None)"
+    In Bit Should Be            7  1
+    # A pull-up on the board does the same for a pin without a pull of its own
+    Set Register                Byte  0x41008048  0x02
+    In Bit Should Be            8  0
+    Execute Command             sysbus.port SetPullFromOutside 8
+    In Bit Should Be            8  1
+    # The chip's output wins against both
+    Set Register                DoubleWord  ${DIRSET}  0x100
+    In Bit Should Be            8  0

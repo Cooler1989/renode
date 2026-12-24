@@ -58,6 +58,7 @@ gpioA: GPIOPort.SAMD5_PORT @ sysbus 0x41008000
     15 -> user_led@0
     18 -> rtl8720@0
     preinit:
+        include @platforms/cpus/rp2040/ISWDPins.cs
         include @platforms/cpus/atsamd5x/SAMD5_PORT.cs
 
 // PB21: LCD chip select

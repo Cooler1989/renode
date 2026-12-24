@@ -22,7 +22,8 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
     // set pins itself. Connections (signal lines of the platform) carry the level, too.
     //
     // Not modelled: drive strength, slew rate, delays, input synchronisers, wake-up from dormant mode.
-    public class RP2040_GPIO : RP2040_Peripheral, INumberedGPIOOutput, IGPIOReceiver, IPeripheralContainer<IPeripheral, NumberRegistrationPoint<int>>
+    public class RP2040_GPIO : RP2040_Peripheral, INumberedGPIOOutput, IGPIOReceiver, IPeripheralContainer<IPeripheral, NumberRegistrationPoint<int>>,
+        ISWDPins
     {
         public RP2040_GPIO(IMachine machine, int numberOfPins = 30) : base(machine)
         {

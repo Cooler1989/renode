@@ -40,7 +40,8 @@ cleanup() {
     trap '' INT TERM
     trap - EXIT
     [ -z "$renode" ] || kill "$renode" 2> /dev/null || true
-    [ -z "$decoder" ] || wait "$decoder" 2> /dev/null || true
+    # It ends by itself with its input, unless Renode has never opened that
+    if [ -n "$decoder" ]; then sleep 0.2; kill "$decoder" 2> /dev/null || true; fi
     rm -rf "$work"
 }
 trap cleanup EXIT

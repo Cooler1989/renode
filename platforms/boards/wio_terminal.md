@@ -68,6 +68,9 @@ at `0x30`) and which ignored `PMUXEN`/`PULLEN`.
 - `WRCONFIG` updates `PINCFG`/`PMUX`; 8/16-bit writes to it are ignored, it reads as zero.
 - The GPIO outputs are the pad levels the chip drives: `OUT` for an output, the TC waveform output for a pin
   muxed to function E (GPIO inputs 32-63), the pull direction for an input with `PULLEN`, else low.
+- Whole words to `DIR..`, `OUT..` and from `IN` take a short way through the model, for firmware that moves pins itself.
+- Models on the same machine can follow and drive the pins without GPIO lines (`ISWDPins`: `Changed`, `Levels`, `SetExternal`), as the
+  SWD target of `wio_probe_dummy.repl` does.
 - `EVCTRL` and `CTRL.SAMPLING` are stored only. Other models can query a pin's function with
   `IsPeripheralFunction(pin, out function)`.
 

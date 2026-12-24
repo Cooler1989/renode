@@ -26,7 +26,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
     // The SWD side of a target, on the pins of the probe: a serial wire debug port (ADIv5.2) with one memory access port.
     //
-    // It sits in the probe's machine because it has to answer within half a clock: it is called for each edge that the PIO program
+    // The pins are those of any chip whose model has ISWDPins; the name is from the first one. It sits in the probe's machine because it has to answer within half a clock: it is called for each edge that the PIO program
     // makes. It takes the data line's level at rising edges and changes it right after them, as targets do.
     //
     // As on a chip: after a line reset only a read of DPIDR is answered; a wrong request makes it silent until the next line
@@ -34,7 +34,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
     // Not modelled: JTAG, multi-drop, overrun detection, pushed compare and verify.
     public class RP2040_SWDPort : IPeripheral
     {
-        public RP2040_SWDPort(RP2040_GPIO gpio, ISWDTarget target, int clockPin = 2, int dataPin = 3, int resetPin = 6)
+        public RP2040_SWDPort(ISWDPins gpio, ISWDTarget target, int clockPin = 2, int dataPin = 3, int resetPin = 6)
         {
             this.gpio = gpio;
             this.target = target;
@@ -449,7 +449,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private readonly uint data;
         private readonly uint reset;
         private readonly int dataPin;
-        private readonly RP2040_GPIO gpio;
+        private readonly ISWDPins gpio;
         private readonly ISWDTarget target;
 
         private const uint JtagToSwd = 0xCF;

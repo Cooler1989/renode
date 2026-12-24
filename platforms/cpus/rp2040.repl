@@ -30,6 +30,7 @@ cpu0: CPU.CortexM @ sysbus
         include @platforms/cpus/rp2040/RP2040_Base.cs
         include @platforms/cpus/rp2040/RP2040_Clocks.cs
         include @platforms/cpus/rp2040/RP2040_System.cs
+        include @platforms/cpus/rp2040/ISWDPins.cs
         include @platforms/cpus/rp2040/RP2040_GPIO.cs
         include @platforms/cpus/rp2040/RP2040_SIO.cs
         include @platforms/cpus/rp2040/RP2040_UART.cs

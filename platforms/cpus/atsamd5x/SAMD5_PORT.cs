@@ -5,6 +5,7 @@ using Antmicro.Renode.Core.Extensions;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Logging;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Peripherals.Miscellaneous;
 using Antmicro.Renode.Utilities;
 
 namespace Antmicro.Renode.Peripherals.GPIOPort
@@ -24,21 +25,24 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
     // GPIO inputs 32..63 take the peripheral outputs for function E (TC waveform outputs) of pins 0..31; other
     // peripheral functions do not reach the pad.
     //
+    // The pins are kept as masks, and whole words to and from DIR.., OUT.. and IN take a short way: firmware that moves pins itself, as
+    // a debug probe does for SWD, makes millions of these accesses. Everything else goes through the registers below.
+    //
+    // Models on the same machine can use Changed and SetExternal instead of GPIO lines (ISWDPins): Changed is called at once, in the
+    // middle of the access.
+    //
     // Not modelled: EVCTRL actions (stored only), CTRL.SAMPLING (stored only), DRVSTR, PAC protection.
-    public class SAMD5_PORT : BaseGPIOPort, IBytePeripheral, IWordPeripheral, IDoubleWordPeripheral, IProvidesRegisterCollection<ByteRegisterCollection>, IKnownSize
+    public class SAMD5_PORT : BaseGPIOPort, IBytePeripheral, IWordPeripheral, IDoubleWordPeripheral, IProvidesRegisterCollection<ByteRegisterCollection>, ISWDPins, IKnownSize
     {
         public SAMD5_PORT(IMachine machine) : base(machine, NumberOfPins)
         {
             RegistersCollection = new ByteRegisterCollection(this);
-            pinIsOutput = new bool[NumberOfPins];
-            inputEnabled = new bool[NumberOfPins];
-            pullEnabled = new bool[NumberOfPins];
-            muxEnabled = new bool[NumberOfPins];
-            driveStrength = new bool[NumberOfPins];
-            pinDriven = new bool[NumberOfPins];
-            outputLatch = new bool[NumberOfPins];
-            peripheralLevel = new bool[NumberOfPins];
             muxFunction = new byte[NumberOfPins];
+            lines = new IGPIO[NumberOfPins];
+            for(var pin = 0; pin < NumberOfPins; pin++)
+            {
+                lines[pin] = Connections[pin];
+            }
             DefineRegisters();
             Reset();
         }
@@ -50,27 +54,28 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             base.Reset();
             Array.Copy(externalLevels, State, NumberOfPins);
             RegistersCollection.Reset();
-            Array.Clear(outputLatch, 0, NumberOfPins);
-            Array.Clear(pinIsOutput, 0, NumberOfPins);
-            Array.Clear(inputEnabled, 0, NumberOfPins);
-            Array.Clear(pullEnabled, 0, NumberOfPins);
-            Array.Clear(muxEnabled, 0, NumberOfPins);
+            outputs = 0;
+            directions = 0;
+            inputEnables = 0;
+            pullEnables = 0;
+            muxEnables = 0;
+            functionE = 0;
             Array.Clear(muxFunction, 0, NumberOfPins);
             // PINCFG reset value is 0x40 (DRVSTR = 1)
-            for(var i = 0; i < NumberOfPins; i++)
-            {
-                driveStrength[i] = true;
-            }
+            driveStrengths = uint.MaxValue;
             control = 0;
             eventControl = 0;
+            // The lines are all low now
+            pads = 0;
+            Update();
         }
 
         public override void OnGPIO(int number, bool value)
         {
             if(number >= NumberOfPins && number < 2 * NumberOfPins)
             {
-                peripheralLevel[number - NumberOfPins] = value;
-                UpdatePad(number - NumberOfPins);
+                SetBit(ref peripheralLevels, number - NumberOfPins, value);
+                Update();
                 return;
             }
             if(number < 0 || number >= NumberOfPins)
@@ -78,8 +83,23 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                 this.Log(LogLevel.Warning, "GPIO input {0} out of range", number);
                 return;
             }
-            pinDriven[number] = true;
-            base.OnGPIO(number, value);
+            SetExternal(number, value);
+        }
+
+        // Drive a pin from outside, or let go of it (null)
+        public void SetExternal(int pin, bool? value)
+        {
+            SetBit(ref externalDriven, pin, value.HasValue);
+            SetBit(ref external, pin, value == true);
+            State[pin] = value == true;
+            Update();
+        }
+
+        // A pull-up on the board. The chip's own pull, if it has one, wins: which is stronger is not modelled.
+        public void SetPullFromOutside(int pin)
+        {
+            SetBit(ref pullUpOutside, pin, true);
+            Update();
         }
 
         public byte ReadByte(long offset)
@@ -111,39 +131,88 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
 
         public uint ReadDoubleWord(long offset)
         {
-            if(offset == (long)Registers.WriteConfiguration)
+            switch((Registers)offset)
             {
+            case Registers.Direction:
+            case Registers.DirectionClear:
+            case Registers.DirectionSet:
+            case Registers.DirectionToggle:
+                return directions;
+            case Registers.Output:
+            case Registers.OutputClear:
+            case Registers.OutputSet:
+            case Registers.OutputToggle:
+                return outputs;
+            case Registers.Input:
+                return Inputs;
+            case Registers.WriteConfiguration:
                 return 0; // write-only
+            default:
+                return this.ReadDoubleWordUsingByte(offset);
             }
-            return this.ReadDoubleWordUsingByte(offset);
         }
 
         public void WriteDoubleWord(long offset, uint value)
         {
-            if(offset == (long)Registers.WriteConfiguration)
+            switch((Registers)offset)
             {
+            case Registers.Direction:
+                directions = value;
+                break;
+            case Registers.DirectionClear:
+                directions &= ~value;
+                break;
+            case Registers.DirectionSet:
+                directions |= value;
+                break;
+            case Registers.DirectionToggle:
+                directions ^= value;
+                break;
+            case Registers.Output:
+                outputs = value;
+                break;
+            case Registers.OutputClear:
+                outputs &= ~value;
+                break;
+            case Registers.OutputSet:
+                outputs |= value;
+                break;
+            case Registers.OutputToggle:
+                outputs ^= value;
+                break;
+            case Registers.WriteConfiguration:
                 WriteConfiguration(value);
                 return;
+            default:
+                this.WriteDoubleWordUsingByte(offset, value);
+                return;
             }
-            this.WriteDoubleWordUsingByte(offset, value);
+            Update();
         }
 
         // For other models (TC, SERCOM, EIC): true when PINCFG.PMUXEN of the pin is set; function is PMUX (0 = A, 1 = B, ...).
         public bool IsPeripheralFunction(int pin, out int function)
         {
             function = muxFunction[pin];
-            return muxEnabled[pin];
+            return IsSet(muxEnables, pin);
         }
 
         // Level IN reports for the pin, ignoring whether the input is sampled.
         public bool PinLevel(int pin)
         {
-            if(pinIsOutput[pin] && !muxEnabled[pin])
-            {
-                return outputLatch[pin];
-            }
-            return pinDriven[pin] ? State[pin] : DrivenLevel(pin);
+            return IsSet(Levels, pin);
         }
+
+        // Is the PORT driving the pin? Not asked for peripherals.
+        public bool IsOutput(int pin)
+        {
+            return IsSet(directions & ~muxEnables, pin);
+        }
+
+        // What is on the pins, whoever drives them
+        public uint Levels { get; private set; }
+
+        public event Action<uint> Changed;
 
         public ByteRegisterCollection RegistersCollection { get; }
 
@@ -151,41 +220,44 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
 
         public const int NumberOfPins = 32;
 
-        // Level the chip itself puts on the pad
-        private bool DrivenLevel(int pin)
+        // Work out the levels after anything has changed, and tell those whose pins it was
+        private void Update()
         {
-            if(muxEnabled[pin] && muxFunction[pin] == FunctionE)
+            var driven = directions & ~muxEnables;
+            var peripheral = muxEnables & functionE;
+            var pulled = pullEnables & ~driven & ~peripheral;
+            // What the chip puts on the pads
+            var now = (peripheral & peripheralLevels) | ((driven | pulled) & ~peripheral & outputs);
+            var changed = now ^ pads;
+            pads = now;
+            while(changed != 0)
             {
-                return peripheralLevel[pin];
+                var pin = System.Numerics.BitOperations.TrailingZeroCount(changed);
+                changed &= changed - 1;
+                lines[pin].Set(IsSet(now, pin));
             }
-            if(pinIsOutput[pin] && !muxEnabled[pin])
+            // What is on them. Against an output of the PORT nobody outside wins, against a peripheral's they do.
+            var outside = externalDriven & ~driven;
+            var levels = (outside & external) | (~outside & (now | (pullUpOutside & ~driven & ~peripheral & ~pullEnables)));
+            changed = levels ^ Levels;
+            Levels = levels;
+            if(changed != 0)
             {
-                return outputLatch[pin];
+                Changed?.Invoke(changed);
             }
-            return pullEnabled[pin] && outputLatch[pin];
         }
 
-        private void UpdatePad(int pin)
+        private static bool IsSet(uint mask, int pin)
         {
-            Connections[pin].Set(DrivenLevel(pin));
+            return (mask & (1u << pin)) != 0;
         }
 
-        private void SetDirection(int pin, bool output)
+        private static void SetBit(ref uint mask, int pin, bool value)
         {
-            pinIsOutput[pin] = output;
-            UpdatePad(pin);
+            mask = value ? mask | (1u << pin) : mask & ~(1u << pin);
         }
 
-        private void SetOutput(int pin, bool value)
-        {
-            outputLatch[pin] = value;
-            UpdatePad(pin);
-        }
-
-        private bool IsSampled(int pin)
-        {
-            return inputEnabled[pin] || muxEnabled[pin];
-        }
+        private uint Inputs => (inputEnables | muxEnables) & Levels;
 
         private void WriteConfiguration(uint value)
         {
@@ -204,81 +276,92 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             {
                 if(writePinConfig)
                 {
-                    muxEnabled[pin] = pmuxEnable;
-                    inputEnabled[pin] = inen;
-                    pullEnabled[pin] = pullen;
-                    driveStrength[pin] = drvstr;
+                    SetBit(ref muxEnables, pin, pmuxEnable);
+                    SetBit(ref inputEnables, pin, inen);
+                    SetBit(ref pullEnables, pin, pullen);
+                    SetBit(ref driveStrengths, pin, drvstr);
                 }
                 if(writePmux)
                 {
-                    muxFunction[pin] = pmux;
+                    SetFunction(pin, pmux);
                 }
-                UpdatePad(pin);
             });
+            Update();
+        }
+
+        private void SetFunction(int pin, byte function)
+        {
+            muxFunction[pin] = function;
+            SetBit(ref functionE, pin, function == FunctionE);
+        }
+
+        private byte PartOf(uint mask, int index)
+        {
+            return (byte)(mask >> (8 * index));
         }
 
         private void DefineRegisters()
         {
             Registers.Direction.DefineMany(this, 4, (register, index) =>
             {
-                register.WithFlags(0, 8, name: $"DIR[{(index + 1) * 8 - 1}:{index * 8}]",
-                    valueProviderCallback: (j, _) => pinIsOutput[index * 8 + j],
-                    writeCallback: (j, _, value) => SetDirection(index * 8 + j, value));
+                register.WithValueField(0, 8, name: $"DIR[{(index + 1) * 8 - 1}:{index * 8}]",
+                    valueProviderCallback: _ => PartOf(directions, index),
+                    writeCallback: (_, value) => { directions = (directions & ~(0xFFu << (8 * index))) | ((uint)value << (8 * index)); Update(); });
             });
 
             Registers.DirectionClear.DefineMany(this, 4, (register, index) =>
             {
-                register.WithFlags(0, 8, name: $"DIRCLR[{(index + 1) * 8 - 1}:{index * 8}]",
-                    valueProviderCallback: (j, _) => pinIsOutput[index * 8 + j],
-                    writeCallback: (j, _, value) => { if(value) SetDirection(index * 8 + j, false); });
+                register.WithValueField(0, 8, name: $"DIRCLR[{(index + 1) * 8 - 1}:{index * 8}]",
+                    valueProviderCallback: _ => PartOf(directions, index),
+                    writeCallback: (_, value) => { directions &= ~((uint)value << (8 * index)); Update(); });
             });
 
             Registers.DirectionSet.DefineMany(this, 4, (register, index) =>
             {
-                register.WithFlags(0, 8, name: $"DIRSET[{(index + 1) * 8 - 1}:{index * 8}]",
-                    valueProviderCallback: (j, _) => pinIsOutput[index * 8 + j],
-                    writeCallback: (j, _, value) => { if(value) SetDirection(index * 8 + j, true); });
+                register.WithValueField(0, 8, name: $"DIRSET[{(index + 1) * 8 - 1}:{index * 8}]",
+                    valueProviderCallback: _ => PartOf(directions, index),
+                    writeCallback: (_, value) => { directions |= (uint)value << (8 * index); Update(); });
             });
 
             Registers.DirectionToggle.DefineMany(this, 4, (register, index) =>
             {
-                register.WithFlags(0, 8, name: $"DIRTGL[{(index + 1) * 8 - 1}:{index * 8}]",
-                    valueProviderCallback: (j, _) => pinIsOutput[index * 8 + j],
-                    writeCallback: (j, _, value) => { if(value) SetDirection(index * 8 + j, !pinIsOutput[index * 8 + j]); });
+                register.WithValueField(0, 8, name: $"DIRTGL[{(index + 1) * 8 - 1}:{index * 8}]",
+                    valueProviderCallback: _ => PartOf(directions, index),
+                    writeCallback: (_, value) => { directions ^= (uint)value << (8 * index); Update(); });
             });
 
             Registers.Output.DefineMany(this, 4, (register, index) =>
             {
-                register.WithFlags(0, 8, name: $"OUT[{(index + 1) * 8 - 1}:{index * 8}]",
-                    valueProviderCallback: (j, _) => outputLatch[index * 8 + j],
-                    writeCallback: (j, _, value) => SetOutput(index * 8 + j, value));
+                register.WithValueField(0, 8, name: $"OUT[{(index + 1) * 8 - 1}:{index * 8}]",
+                    valueProviderCallback: _ => PartOf(outputs, index),
+                    writeCallback: (_, value) => { outputs = (outputs & ~(0xFFu << (8 * index))) | ((uint)value << (8 * index)); Update(); });
             });
 
             Registers.OutputClear.DefineMany(this, 4, (register, index) =>
             {
-                register.WithFlags(0, 8, name: $"OUTCLR[{(index + 1) * 8 - 1}:{index * 8}]",
-                    valueProviderCallback: (j, _) => outputLatch[index * 8 + j],
-                    writeCallback: (j, _, value) => { if(value) SetOutput(index * 8 + j, false); });
+                register.WithValueField(0, 8, name: $"OUTCLR[{(index + 1) * 8 - 1}:{index * 8}]",
+                    valueProviderCallback: _ => PartOf(outputs, index),
+                    writeCallback: (_, value) => { outputs &= ~((uint)value << (8 * index)); Update(); });
             });
 
             Registers.OutputSet.DefineMany(this, 4, (register, index) =>
             {
-                register.WithFlags(0, 8, name: $"OUTSET[{(index + 1) * 8 - 1}:{index * 8}]",
-                    valueProviderCallback: (j, _) => outputLatch[index * 8 + j],
-                    writeCallback: (j, _, value) => { if(value) SetOutput(index * 8 + j, true); });
+                register.WithValueField(0, 8, name: $"OUTSET[{(index + 1) * 8 - 1}:{index * 8}]",
+                    valueProviderCallback: _ => PartOf(outputs, index),
+                    writeCallback: (_, value) => { outputs |= (uint)value << (8 * index); Update(); });
             });
 
             Registers.OutputToggle.DefineMany(this, 4, (register, index) =>
             {
-                register.WithFlags(0, 8, name: $"OUTTGL[{(index + 1) * 8 - 1}:{index * 8}]",
-                    valueProviderCallback: (j, _) => outputLatch[index * 8 + j],
-                    writeCallback: (j, _, value) => { if(value) SetOutput(index * 8 + j, !outputLatch[index * 8 + j]); });
+                register.WithValueField(0, 8, name: $"OUTTGL[{(index + 1) * 8 - 1}:{index * 8}]",
+                    valueProviderCallback: _ => PartOf(outputs, index),
+                    writeCallback: (_, value) => { outputs ^= (uint)value << (8 * index); Update(); });
             });
 
             Registers.Input.DefineMany(this, 4, (register, index) =>
             {
-                register.WithFlags(0, 8, FieldMode.Read, name: $"IN[{(index + 1) * 8 - 1}:{index * 8}]",
-                    valueProviderCallback: (j, _) => IsSampled(index * 8 + j) && PinLevel(index * 8 + j));
+                register.WithValueField(0, 8, FieldMode.Read, name: $"IN[{(index + 1) * 8 - 1}:{index * 8}]",
+                    valueProviderCallback: _ => PartOf(Inputs, index));
             });
 
             Registers.Control.DefineMany(this, 4, (register, index) =>
@@ -307,46 +390,54 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                 register
                     .WithValueField(0, 4, name: "PMUXE",
                         valueProviderCallback: _ => muxFunction[2 * index],
-                        writeCallback: (_, value) => muxFunction[2 * index] = (byte)value)
+                        writeCallback: (_, value) => SetFunction(2 * index, (byte)value))
                     .WithValueField(4, 4, name: "PMUXO",
                         valueProviderCallback: _ => muxFunction[2 * index + 1],
-                        writeCallback: (_, value) => muxFunction[2 * index + 1] = (byte)value)
-                    .WithWriteCallback((_, __) => { UpdatePad(2 * index); UpdatePad(2 * index + 1); });
+                        writeCallback: (_, value) => SetFunction(2 * index + 1, (byte)value))
+                    .WithWriteCallback((_, __) => Update());
             });
 
             Registers.PinConfiguration.DefineMany(this, NumberOfPins, (register, index) =>
             {
                 register
                     .WithFlag(0, name: "PMUXEN",
-                        valueProviderCallback: _ => muxEnabled[index],
-                        writeCallback: (_, value) => muxEnabled[index] = value)
+                        valueProviderCallback: _ => IsSet(muxEnables, index),
+                        writeCallback: (_, value) => SetBit(ref muxEnables, index, value))
                     .WithFlag(1, name: "INEN",
-                        valueProviderCallback: _ => inputEnabled[index],
-                        writeCallback: (_, value) => inputEnabled[index] = value)
+                        valueProviderCallback: _ => IsSet(inputEnables, index),
+                        writeCallback: (_, value) => SetBit(ref inputEnables, index, value))
                     .WithFlag(2, name: "PULLEN",
-                        valueProviderCallback: _ => pullEnabled[index],
-                        writeCallback: (_, value) => pullEnabled[index] = value)
+                        valueProviderCallback: _ => IsSet(pullEnables, index),
+                        writeCallback: (_, value) => SetBit(ref pullEnables, index, value))
                     .WithReservedBits(3, 3)
                     .WithFlag(6, name: "DRVSTR",
-                        valueProviderCallback: _ => driveStrength[index],
-                        writeCallback: (_, value) => driveStrength[index] = value)
+                        valueProviderCallback: _ => IsSet(driveStrengths, index),
+                        writeCallback: (_, value) => SetBit(ref driveStrengths, index, value))
                     .WithReservedBits(7, 1)
-                    .WithWriteCallback((_, __) => UpdatePad(index));
+                    .WithWriteCallback((_, __) => Update());
             });
         }
 
         private uint control;
         private uint eventControl;
 
-        private readonly bool[] pinIsOutput;
-        private readonly bool[] inputEnabled;
-        private readonly bool[] pullEnabled;
-        private readonly bool[] muxEnabled;
-        private readonly bool[] driveStrength;
-        private readonly bool[] pinDriven;
-        private readonly bool[] outputLatch;
-        private readonly bool[] peripheralLevel;
+        // One bit for each pin
+        private uint directions;
+        private uint outputs;
+        private uint inputEnables;
+        private uint pullEnables;
+        private uint muxEnables;
+        private uint driveStrengths;
+        private uint functionE;
+        private uint peripheralLevels;
+        private uint externalDriven;
+        private uint external;
+        private uint pullUpOutside;
+        // What the chip puts on the pads
+        private uint pads;
+
         private readonly byte[] muxFunction;
+        private readonly IGPIO[] lines;
 
         private const int FunctionE = 4;
 
