@@ -167,6 +167,13 @@ Should End Connections In Both Ways
     ${lost}=                    Receive  ${s2}
     Failure Should Be           ${lost}  9
 
+Should Take A Network Interface Only In A Container
+    # Else the firmware would be in this computer's network. Where it works: embedded_gdb_server, scripts/check-sim.py --probes wio
+    Create Machine
+    FOR  ${interface}  IN  eth0  lo  nothing
+        Run Keyword And Expect Error  *Only in a container*  Execute Command  ${RADIO} UseInterface "${interface}" "/bin/false"
+    END
+
 Should Stay On The Loopback Interface
     Create Joined Machine
     Run Keyword And Expect Error  *loopback*  Execute Command  ${RADIO} ListenAddress "0.0.0.0"

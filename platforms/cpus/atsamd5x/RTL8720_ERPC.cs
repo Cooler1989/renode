@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 
@@ -38,6 +41,9 @@ namespace Antmicro.Renode.Peripherals.Wireless
     // the host. Sockets that the firmware binds are on ListenAddress, also a loopback address, at the same port or that of
     // MapListenPort. Who connects from 127.0.0.N is 192.168.77.N for the firmware. The host answers in its own time, not in
     // virtual time.
+    //
+    // Or on a network of its own, in a container without any other: UseInterface. Then addresses and ports are not changed, sockets
+    // are on that interface, and its address comes from a real DHCP client.
     //
     // Faults: Hung (no answers until CHIP_EN goes low), DamageReplies, ResetConnections, DropConnection.
     public class RTL8720_ERPC : IUART, IGPIOReceiver, IDisposable
@@ -147,7 +153,7 @@ namespace Antmicro.Renode.Peripherals.Wireless
             lock(sync)
             {
                 connectedTo = null;
-                hasAddress = false;
+                StopDhcp();
                 CloseSockets();
             }
         }
@@ -209,6 +215,25 @@ namespace Antmicro.Renode.Peripherals.Wireless
                     throw new RecoverableException("Only addresses of the loopback interface, 127.x.x.x: the emulated firmware stays on this machine");
                 }
                 listenAddress = address;
+            }
+        }
+
+        // The radio is this interface, whose other end is the network it joins. `dhcpClient`: a program that is run as
+        // `dhcpClient INTERFACE start NAME`, which ends with 0 when the interface has an address and then keeps it, and as
+        // `dhcpClient INTERFACE stop`, which takes it away.
+        //
+        // Only in a container, and only where there is no interface but this one: on a computer the firmware would be in its network.
+        public void UseInterface(string name, string dhcpClient)
+        {
+            var others = NetworkInterface.GetAllNetworkInterfaces().Select(x => x.Name).Where(x => x != name && x != "lo").ToArray();
+            if(!File.Exists("/.dockerenv") || others.Length > 0 || FindInterface(name) == null)
+            {
+                throw new RecoverableException($"Only in a container where {name} is the only network interface: the emulated firmware stays there");
+            }
+            lock(sync)
+            {
+                this.dhcpClient = dhcpClient;
+                interfaceName = name;
             }
         }
 
@@ -487,15 +512,27 @@ namespace Antmicro.Renode.Peripherals.Wireless
                 case 1: // adapter init
                     return Result(0);
                 case 7: // address, netmask, gateway
-                    var information = hasAddress
-                        ? new byte[] { 192, 168, 77, 2, 255, 255, 255, 0 }.Concat(Gateway.GetAddressBytes()).ToArray()
-                        : new byte[12];
+                    var information = !hasAddress ? new byte[12] : interfaceName != null ? GetInterfaceAddress()
+                        : new byte[] { 192, 168, 77, 2, 255, 255, 255, 0 }.Concat(Gateway.GetAddressBytes()).ToArray();
                     return BitConverter.GetBytes(information.Length).Concat(information).Concat(Result(0)).ToArray();
                 case 13: // DHCP client start
-                    hasAddress = connectedTo != null;
+                    if(interfaceName != null && connectedTo != null)
+                    {
+                        dhcpStart = dhcpStart ?? RunDhcpClient("start", hostName);
+                        if(!dhcpStart.HasExited)
+                        {
+                            return Waiting;
+                        }
+                        hasAddress = dhcpStart.ExitCode == 0;
+                        dhcpStart = null;
+                    }
+                    else
+                    {
+                        hasAddress = connectedTo != null;
+                    }
                     return Result(hasAddress ? 0 : -1);
                 case 14: // DHCP client stop
-                    hasAddress = false;
+                    StopDhcp();
                     CloseSockets();
                     return Result(0);
                 case 15: // set the host name
@@ -507,6 +544,47 @@ namespace Antmicro.Renode.Peripherals.Wireless
                     return BitConverter.GetBytes(name.Length).Concat(name).Concat(Result(0)).ToArray();
             }
             return null;
+        }
+
+        private void StopDhcp()
+        {
+            hasAddress = false;
+            if(interfaceName != null)
+            {
+                dhcpStart = null;
+                if(!RunDhcpClient("stop").WaitForExit(5000))
+                {
+                    this.Log(LogLevel.Error, "{0} stop does not end", dhcpClient);
+                }
+            }
+        }
+
+        private Process RunDhcpClient(params string[] arguments)
+        {
+            var start = new ProcessStartInfo(dhcpClient) { UseShellExecute = false };
+            foreach(var argument in arguments.Prepend(interfaceName))
+            {
+                start.ArgumentList.Add(argument);
+            }
+            return Process.Start(start);
+        }
+
+        private static NetworkInterface FindInterface(string name)
+        {
+            return NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(x => x.Name == name);
+        }
+
+        // Address, netmask, gateway. The DHCP client can change them at any time, or take them away
+        private byte[] GetInterfaceAddress()
+        {
+            var properties = FindInterface(interfaceName)?.GetIPProperties();
+            var address = properties?.UnicastAddresses.FirstOrDefault(x => x.Address.AddressFamily == AddressFamily.InterNetwork);
+            if(address == null)
+            {
+                return new byte[12];
+            }
+            var gateway = properties.GatewayAddresses.Select(x => x.Address).FirstOrDefault(x => x.AddressFamily == AddressFamily.InterNetwork);
+            return address.Address.GetAddressBytes().Concat(address.IPv4Mask.GetAddressBytes()).Concat((gateway ?? IPAddress.Any).GetAddressBytes()).ToArray();
         }
 
         private byte[] ExecuteLwIp(byte request, Reader arguments)
@@ -527,7 +605,7 @@ namespace Antmicro.Renode.Peripherals.Wireless
                 case 4: // getpeername
                     return Address(arguments, socket => ToGuest(socket.Host.RemoteEndPoint as IPEndPoint ?? throw new SocketException((int)SocketError.NotConnected)));
                 case 5: // getsockname
-                    return Address(arguments, socket => new IPEndPoint(Station, socket.BoundPort));
+                    return Address(arguments, socket => new IPEndPoint(interfaceName == null ? Station : new IPAddress(GetInterfaceAddress().Take(4).ToArray()), socket.BoundPort));
                 case 7: // setsockopt
                     return Result(WithSocket(arguments, socket => SetOption(socket, arguments)).Value);
                 case 8: // close
@@ -660,6 +738,13 @@ namespace Antmicro.Renode.Peripherals.Wireless
         private int? Bind(GuestSocket socket, Reader arguments)
         {
             var port = arguments.ReadAddress().Port;
+            if(interfaceName != null)
+            {
+                // Whatever address it has, now and later
+                socket.Host.Bind(new IPEndPoint(IPAddress.Any, port));
+                socket.BoundPort = ((IPEndPoint)socket.Host.LocalEndPoint).Port;
+                return 0;
+            }
             socket.Host.Bind(new IPEndPoint(listenAddress, listenPortMap.TryGetValue((ushort)port, out var hostPort) ? hostPort : port));
             // 0: any port, and the host has chosen it
             socket.BoundPort = port != 0 ? port : ((IPEndPoint)socket.Host.LocalEndPoint).Port;
@@ -786,6 +871,10 @@ namespace Antmicro.Renode.Peripherals.Wireless
             var data = arguments.ReadBinary();
             arguments.ReadInt32(); // flags
             var guest = arguments.ReadAddress();
+            if(interfaceName != null)
+            {
+                return CountSent(socket.Host.SendTo(data, guest));
+            }
             if(!socket.Callers.TryGetValue(guest, out var host))
             {
                 host = ToHost(guest);
@@ -841,7 +930,11 @@ namespace Antmicro.Renode.Peripherals.Wireless
                         count = buffer.Length;
                     }
                     var caller = (IPEndPoint)sender;
-                    if(!socket.Peers.TryGetValue(caller.Port, out from))
+                    if(interfaceName != null)
+                    {
+                        from = caller;
+                    }
+                    else if(!socket.Peers.TryGetValue(caller.Port, out from))
                     {
                         // Somebody the firmware has not written to. Its answer goes back there, whatever MapPort says
                         from = ToGuest(caller);
@@ -872,8 +965,12 @@ namespace Antmicro.Renode.Peripherals.Wireless
         }
 
         // 127.0.0.1 is the gateway. Others are in the firmware's network, so that it can tell them apart
-        private static IPEndPoint ToGuest(IPEndPoint host)
+        private IPEndPoint ToGuest(IPEndPoint host)
         {
+            if(interfaceName != null)
+            {
+                return host;
+            }
             var address = Gateway.GetAddressBytes();
             address[3] = host.Address.GetAddressBytes()[3];
             return new IPEndPoint(new IPAddress(address), host.Port);
@@ -882,6 +979,10 @@ namespace Antmicro.Renode.Peripherals.Wireless
         // Makes an address of the host for what the firmware sends: always loopback. The other one is ListenAddress
         private IPEndPoint ToHost(IPEndPoint guest)
         {
+            if(interfaceName != null)
+            {
+                return guest;
+            }
             return new IPEndPoint(IPAddress.Loopback, portMap.TryGetValue((ushort)guest.Port, out var port) ? port : guest.Port);
         }
 
@@ -939,6 +1040,11 @@ namespace Antmicro.Renode.Peripherals.Wireless
         private int lastConnectError;
         // errno of the last call that failed
         private int error;
+        // Not null: see UseInterface
+        private string interfaceName;
+        private string dhcpClient;
+        [Transient]
+        private Process dhcpStart;
         private IPAddress listenAddress = IPAddress.Loopback;
         private readonly List<AccessPoint> accessPoints = new List<AccessPoint>();
         [Transient]

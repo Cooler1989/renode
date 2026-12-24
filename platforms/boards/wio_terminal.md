@@ -239,6 +239,9 @@ connection, or data. An accepted socket is blocking, whatever the listening one 
 
   How time depends on the size of an answer is a line through these two calls. Nothing is known about calls that go to the network.
 - `ConnectedTo`, `HasAddress`, `RequestsHandled`, `BadFrames`, `OpenSockets`, `BytesSent`, `BytesReceived` show its state.
+- `UseInterface "eth0" "PROGRAM"`: the radio's sockets are on this network interface, its address comes from a real DHCP client (PROGRAM,
+  see the model). **Refused unless in a container where it is the only interface.** `scripts/check-sim.py --probes wio` of
+  embedded_gdb_server uses it.
 - Credentials: run `net_provision.elf` first (on `wio_terminal_semihosting.repl` to see its output), then `machine Reset`, load `wifi.elf`
   and set the vector table again. The flash keeps the settings. `tests/platforms/wio_terminal_rust_wifi.robot` does this.
 
