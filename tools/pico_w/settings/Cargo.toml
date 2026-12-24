@@ -1,0 +1,14 @@
+[package]
+name = "egs-make-settings"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Writes the settings record of an egs probe, for a flash image. On a real probe they are set over USB."
+
+# Its own workspace. The format comes from the firmware's own crates, so it cannot differ from the firmware's.
+[workspace]
+
+[dependencies]
+egs-settings = { path = "../../../../embedded_gdb_server/egs-settings" }
+egs-proto = { path = "../../../../embedded_gdb_server/egs-proto" }
+heapless = "0.9"

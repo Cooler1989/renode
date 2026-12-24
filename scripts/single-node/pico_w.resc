@@ -1,5 +1,5 @@
 :name: Raspberry Pi Pico W
-:description: Pico W from a flash image, without windows. The firmware's RTT log goes to $rttlog. Set $flash (and $rttlog, $elf) before including.
+:description: Pico W from a flash image, without windows. The firmware's RTT log goes to $rttlog. Set $flash (and $rttlog) before including.
 
 # $flash:   2 MB image, made with tools/pico_w/make_flash.py
 # $rttlog:  raw RTT output, for defmt-print

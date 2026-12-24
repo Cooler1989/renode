@@ -30,6 +30,18 @@ cd ~/projects/embedded_gdb_server/bin/egs-probe && cargo run --release
 It puts the bootloader in front of a program that is linked behind it. Options (`run.sh --help`): `--flash IMAGE` keeps the flash from
 one run to the next, `--serial ID`, `--for SECONDS`, `-e COMMAND` for the monitor, `--renode-log`.
 
+**Settings** (name, network, hub, allowed hosts) are set over USB on a real probe. Here they go into the flash image, written by a tool that
+uses the firmware's own `egs-settings` crate:
+
+```bash
+output/pico_w/egs-make-settings -o /tmp/settings.bin --name sim-1 --hub auto     # --help for all
+tools/pico_w/make_flash.py -o /tmp/pico.bin output/pico_w/egs-boot.elf output/pico_w/egs-probe.elf /tmp/settings.bin@0x1FF000
+tools/pico_w/run.sh --flash /tmp/pico.bin output/pico_w/egs-probe.elf
+```
+
+**Restarts:** `machine Reset` is the RUN pin. The flash and the RAM keep their contents, and with the RAM the probe's log. To hang core 1 as
+the firmware's test hook does: `sysbus WriteByte` 1 to the address of `EGS_HANG_CORE1` (`sysbus GetSymbolAddress`).
+
 **GDB:** `run.sh --gdb FIRMWARE.elf` waits at the reset vector. In a second terminal:
 
 ```bash

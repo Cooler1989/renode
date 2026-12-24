@@ -24,9 +24,12 @@ Start Pico
     Execute Command             $rttlog=@${RTT}
     Execute Command             $bootrom=@${BUILD}/bootrom.bin
     Execute Command             include @scripts/single-node/pico_w.resc
+    Execute Command             sysbus LoadSymbolsFrom @${LOG_ELF}
 
 Remove Pico Files
     Run Keyword And Ignore Error  Remove Files  ${FLASH}  ${RTT}
+    ${parts}=                   Get Variable Value  ${PARTS}  ${{[]}}
+    Remove Files                @{parts}
 
 # The firmware's log so far, decoded
 Read Log
@@ -50,3 +53,18 @@ Log Should Not Contain
 Run For
     [Arguments]                 ${seconds}
     Execute Command             emulation RunFor "${seconds}"
+
+# A file in the flash of the next Start Pico: contents as Python bytes, for example b'\\xF0'
+Create Binary
+    [Arguments]                 ${contents}
+    ${id}=                      Generate Random String  8  [LOWER]
+    ${path}=                    Set Variable  ${TEMPDIR}/pico_w_part_${id}.bin
+    Create Binary File          ${path}  ${{${contents}}}
+    ${parts}=                   Get Variable Value  ${PARTS}  ${{[]}}
+    Set Test Variable           ${PARTS}  ${{$parts + [$path]}}
+    RETURN                      ${path}
+
+Resets Should Be
+    [Arguments]                 ${expected}
+    ${resets}=                  Execute Command  sysbus.watchdog Resets
+    Should Be Equal As Integers  ${resets}  ${expected}
