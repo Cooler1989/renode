@@ -6,6 +6,7 @@ using System.IO;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Exceptions;
 using Antmicro.Renode.Logging;
+using Antmicro.Renode.Peripherals.CPU;
 using Antmicro.Renode.Peripherals.GPIOPort;
 using Antmicro.Renode.Peripherals.Memory;
 using Antmicro.Renode.Peripherals.Miscellaneous;
@@ -271,6 +272,10 @@ namespace Antmicro.Renode.Peripherals.MTD
             switch(input[0])
             {
             case 0x05:
+                if(busy.Enabled)
+                {
+                    SkipWaiting();
+                }
                 return (byte)((busy.Enabled ? 1 : 0) | (writeEnabled ? 2 : 0) | status1);
             case 0x35:
                 return status2;
@@ -289,6 +294,18 @@ namespace Antmicro.Renode.Peripherals.MTD
             default:
                 return 0xFF;
             }
+        }
+
+        // A core that asks whether the flash is ready does nothing else until it is. It gets the time of its wait at once: the time
+        // passes for everybody as before, but the thousands of questions in it need not be worked out.
+        private void SkipWaiting()
+        {
+            if(skipped || !machine.SystemBus.TryGetCurrentCPU(out var cpu) || !(cpu is BaseCPU core))
+            {
+                return;
+            }
+            skipped = true;
+            core.SkipTime(TimeInterval.FromMicroseconds(busy.Limit - busy.Value));
         }
 
         // Commands that write take effect when the chip select goes up
@@ -433,6 +450,7 @@ namespace Antmicro.Renode.Peripherals.MTD
             {
                 return;
             }
+            skipped = false;
             busy.Limit = microseconds;
             busy.Value = 0;
             busy.Enabled = true;
@@ -441,6 +459,7 @@ namespace Antmicro.Renode.Peripherals.MTD
         private uint Address => (uint)(((input[1] << 16) | (input[2] << 8) | input[3]) % flash.Size);
 
         private string savePath;
+        private bool skipped;
         private bool pendingReceive;
         private bool selected;
         private bool writeEnabled;

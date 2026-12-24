@@ -15,6 +15,11 @@ Assistant as the goal):
 - `~/projects/rusty_boiler/rust_ot_wio` — Rust/Embassy firmware (main development).
 - `~/projects/wio-viessmann-open-therm` — C++/Arduino/FreeRTOS firmware (in production use).
 
+The branch `pico-w` (worktree `~/projects/renode-pico-w`) adds a **Raspberry Pi Pico W (RP2040, CYW43439)** for the firmware of a debug
+probe, `~/projects/embedded_gdb_server`. It is separate from the Wio Terminal: start with `platforms/boards/pico_w.md`; the plan is in
+`platforms/boards/pico_w_emulation_plan.md`, the models in `platforms/cpus/rp2040/`, the tools in `tools/pico_w/`, and
+`tools/pico_w/run_tests.sh` runs its tests.
+
 Nearly everything in the tree is upstream code. Unless the task is explicitly about
 Renode itself, confine changes to the Wio Terminal files below.
 
@@ -79,6 +84,8 @@ This PC runs other network applications. Emulation must not get in their way:
 - Listen on **127.0.0.1 only**. Docker ports always as `-p 127.0.0.1:<port>:<port>`, never `-p <port>:<port>` or `--network host`.
 - Use Docker's existing default bridge. Do not create Docker networks (each one adds an interface and a /16 route), TAP or
   bridge interfaces (`emulation CreateTap`), routes, firewall rules, DNS or `/etc/hosts` entries on this PC.
+- The one exception for TAP interfaces, bridges and DHCP servers (decided 2026-12-24, may change): inside a container started with
+  `--network none`, as `tools/pico_w/lab.sh` does. Never on this PC itself.
 - No services that start by themselves: no `--restart` policy, no systemd units. Stop your containers when done.
 - If a port is taken, use another one (`MQTT_PORT`, `HA_PORT`). Never stop the program that has it.
 - No scanning or discovery in the LAN. The Home Assistant container runs without `default_config` for this reason.

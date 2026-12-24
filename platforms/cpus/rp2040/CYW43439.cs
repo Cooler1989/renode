@@ -76,6 +76,9 @@ namespace Antmicro.Renode.Peripherals.Network
             }
         }
 
+        // Every network the driver asks for is there, with the right password
+        public bool AcceptAll { get; set; }
+
         // False: no network can be received. A connection is lost at once.
         public bool InRange
         {
@@ -746,6 +749,10 @@ namespace Antmicro.Renode.Peripherals.Network
 
             Step(ScanTime, () =>
             {
+                if(AcceptAll && !networks.ContainsKey(name))
+                {
+                    AddAccessPoint(name, secure ? passphrase : "");
+                }
                 if(!inRange || !networks.TryGetValue(name, out var network))
                 {
                     this.Log(LogLevel.Info, "Network \"{0}\" not found", name);

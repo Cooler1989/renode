@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""Start one emulated egs probe on a network: a Pico W in Renode, with its Wi-Fi connected to a TAP.
+
+The interface is the one that docs/plan/08-renode-requirements.md of embedded_gdb_server asks for: the tests there find this program
+through EGS_RENODE_PROBE. It prints READY when the probe runs, and ends on SIGTERM. The flash image is changed in place.
+
+The TAP must exist already. This program does not create one, and refuses to go on without: a probe belongs into a container or
+another network namespace, not on the network of this computer (tools/pico_w/lab.sh).
+
+Commands on the --control socket, one per line, each answered with one line, `ok ...` or `error ...`:
+  time              virtual and real seconds since the start, without the time the power was off
+  power off|on      RAM and network are gone at once; the flash stays, and is saved
+  link down|up      the Wi-Fi network is gone, is back
+  radio hang        the Wi-Fi chip answers nothing more until its power is switched off
+  rssi DBM          signal strength
+  peek ADDRESS      a 32-bit word of the probe's memory
+  poke ADDRESS VALUE
+  uart TEXT         the target sends this line on its UART
+  uart-rate BAUD    ... at this rate from now on; 0: at whatever rate the probe has set
+In --out: renode.log, monitor.txt (what was said to Renode), uart0.txt and uart1.txt (what the firmware sends), log.rtt (its own log, for defmt-print).
+"""
+import argparse
+import os
+import queue
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+FLASH_SIZE = 2 * 1024 * 1024
+
+
+def fail(why):
+    print(f"launcher: {why}", file=sys.stderr, flush=True)
+    sys.exit(1)
+
+
+def quoted(path):
+    """A path or name inside double quotes for Renode's monitor"""
+    if '"' in path or "\n" in path:
+        fail(f"cannot use a quote or line break: {path!r}")
+    return f'"{path}"'
+
+
+def quoted_text(text):
+    if '"' in text:
+        raise ValueError("no quotes, please")
+    return f'"{text}"'
+
+
+class Renode:
+    """The process, spoken to through its monitor on stdin and stdout. Its log goes to a file: on the console, log lines get into the
+    middle of the answers."""
+
+    def __init__(self, transcript, home):
+        dotnet = shutil.which("dotnet") or os.path.join(os.environ.get("DOTNET_ROOT") or os.path.expanduser("~/.dotnet"), "dotnet")
+        dll = os.path.join(ROOT, "output/bin/Release/Renode.dll")
+        for file in (dotnet, dll):
+            if not os.path.exists(file):
+                fail(f"{file} is missing")
+        env = dict(os.environ, HOME=home, DOTNET_ROOT=os.path.dirname(os.path.realpath(dotnet)), DOTNET_CLI_TELEMETRY_OPTOUT="1")
+        self.log = open(transcript, "w")
+        # In a session of its own: Ctrl-C reaches only the launcher, which then ends Renode in order
+        self.process = subprocess.Popen([dotnet, dll, "--disable-xwt", "--console", "--plain", "--hide-log"], cwd=ROOT, env=env, text=True,
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+        self.lines = queue.Queue()
+        self.number = 0
+        self.lock = threading.Lock()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for line in self.process.stdout:
+            self.log.write(line)
+            self.log.flush()
+            self.lines.put(line.rstrip("\n"))
+        self.lines.put(None)
+
+    def ask(self, command, timeout=60):
+        """Run a command and return its output. RuntimeError if Renode complains."""
+        with self.lock:
+            self.number += 1
+            marker = f"@@{self.number}@@"
+            self.process.stdin.write(f'{command}\necho "{marker}"\n')
+            self.process.stdin.flush()
+            answer, end = [], time.monotonic() + timeout
+            while True:
+                try:
+                    line = self.lines.get(timeout=max(0.01, end - time.monotonic()))
+                except queue.Empty:
+                    raise RuntimeError(f"no answer to: {command}")
+                if line is None:
+                    raise RuntimeError("Renode has ended")
+                if line.strip() == marker:
+                    break
+                # The monitor repeats its input behind the prompt
+                if not re.match(r"\(\S+\) ", line) and line.strip():
+                    answer.append(line.strip())
+            text = " ".join(answer)
+            if re.search(r"There was an error|No such command|Errors during|does not provide|Could not|Parameters did not match", text):
+                raise RuntimeError(text)
+            return text
+
+
+class Probe:
+    def __init__(self, args, renode):
+        self.args, self.renode = args, renode
+        self.powered = True
+        self.off_since, self.off_time = 0, 0
+
+    def start(self):
+        a, ask = self.args, self.renode.ask
+        log = os.path.join(a.out, "renode.log")
+        ask(f"logFile @{log}")
+        ask(f"$name={quoted(a.name)}")
+        ask(f"$flash=@{a.flash}")
+        ask(f"$rttlog=@{os.path.join(a.out, 'log.rtt')}")
+        ask(f"$bootrom=@{a.bootrom}")
+        ask(f"$board=@{a.board}")
+        ask("include @scripts/single-node/pico_w.resc", timeout=120)
+        ask(f"sysbus.ssi UniqueId {quoted(a.serial)}")
+        ask(f"sysbus.ssi SaveTo @{a.flash}")
+        for number in (0, 1):
+            ask(f"sysbus.uart{number} CreateFileBackend @{os.path.join(a.out, f'uart{number}.txt')} true")
+        ask(f"sysbus.wifi MAC {quoted(a.mac)}")
+        if a.capture:
+            ask(f"sysbus.wifi CaptureTo @{a.capture}")
+        if a.ssid is None:
+            ask("sysbus.wifi AcceptAll true")
+        else:
+            ask(f"sysbus.wifi AddAccessPoint {quoted(a.ssid)} {quoted(a.password)}")
+        ask('emulation CreateSwitch "lab"')
+        ask(f'emulation CreateTap {quoted(a.tap)} "tap"')
+        end = time.monotonic() + 5
+        while "Opened interface" not in open(log).read():
+            if time.monotonic() > end:
+                raise RuntimeError(f"Renode could not open the TAP {a.tap}")
+            time.sleep(0.05)
+        ask("connector Connect sysbus.wifi lab")
+        ask("connector Connect host.tap lab")
+        for command in a.commands:
+            ask(command)
+        self.started = time.monotonic()
+        ask("start")
+
+    def answer(self, line):
+        words = line.split()
+        ask = self.renode.ask
+        match words:
+            case ["time"]:
+                now = self.off_since if not self.powered else time.monotonic()
+                hours, minutes, seconds = re.search(r"virtual time: (\d+):(\d+):([\d.]+)", ask("currentTime")).groups()
+                virtual = int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+                return f"{virtual:.3f} {now - self.started - self.off_time:.3f}"
+            case ["power", "off"]:
+                if self.powered:
+                    ask("pause")
+                    ask("sysbus.ssi Save")
+                    self.powered, self.off_since = False, time.monotonic()
+            case ["power", "on"]:
+                if not self.powered:
+                    # Chance decides what is in the RAM of a real chip; the firmware must not find its old log there
+                    ask("sysbus.sram ZeroAll")
+                    ask("machine Reset")
+                    ask("start")
+                    self.powered = True
+                    self.off_time += time.monotonic() - self.off_since
+            case ["link", ("down" | "up") as state]:
+                ask(f"sysbus.wifi InRange {'true' if state == 'up' else 'false'}")
+            case ["radio", "hang"]:
+                ask("sysbus.wifi Hung true")
+            case ["rssi", dbm]:
+                ask(f"sysbus.wifi Rssi {int(dbm)}")
+            case ["peek", address]:
+                return f"0x{int(ask(f'sysbus ReadDoubleWord {int(address, 0):#x}'), 16):08x}"
+            case ["poke", address, value]:
+                ask(f"sysbus WriteDoubleWord {int(address, 0):#x} {int(value, 0):#x}")
+            case ["uart-rate", rate]:
+                ask(f"sysbus.uart1 LineBaudRate {int(rate)}")
+            case ["uart", *_]:
+                ask(f"sysbus.uart1 WriteString {quoted_text(line[5:])}")
+                ask("sysbus.uart1 WriteChar 13")
+                ask("sysbus.uart1 WriteChar 10")
+            case _:
+                raise ValueError(f"unknown command: {line}")
+        return ""
+
+
+def serve(probe, path):
+    if os.path.exists(path):
+        os.unlink(path)
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(path)
+    server.listen(4)
+
+    def client(connection):
+        with connection, connection.makefile("rw") as stream:
+            for line in stream:
+                try:
+                    answer = f"ok {probe.answer(line.strip())}".strip()
+                except (RuntimeError, ValueError, AttributeError) as e:
+                    answer = f"error {e}"
+                try:
+                    stream.write(answer.replace("\n", " ") + "\n")
+                    stream.flush()
+                except BrokenPipeError:
+                    return
+
+    def accept():
+        while True:
+            connection, _ = server.accept()
+            threading.Thread(target=client, args=(connection,), daemon=True).start()
+
+    threading.Thread(target=accept, daemon=True).start()
+
+
+def arguments():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--name", required=True, help="of this instance, for messages; the probe's own name is in its settings")
+    p.add_argument("--tap", required=True, help="an existing TAP interface")
+    p.add_argument("--mac", required=True)
+    p.add_argument("--serial", required=True, help="16 hex digits, the flash's unique ID")
+    p.add_argument("--flash", required=True, help="2 MB image, changed in place")
+    p.add_argument("--control", required=True, help="Unix socket to create")
+    p.add_argument("--out", required=True, help="folder for logs")
+    p.add_argument("--ssid", help="the only Wi-Fi network there is; without it, the one the probe looks for is there")
+    p.add_argument("--password", default="")
+    p.add_argument("--target", metavar="NAME", help="what is on the SWD pins: `dummy`, memory and identification registers")
+    p.add_argument("--capture", metavar="FILE", help="record the probe's frames, for Wireshark")
+    p.add_argument("-e", dest="commands", metavar="COMMAND", action="append", default=[], help="for Renode's monitor, before the start")
+    p.add_argument("--bootrom", default=os.path.join(ROOT, "output/pico_w/bootrom.bin"))
+    a = p.parse_args()
+
+    a.name = re.sub(r"[^A-Za-z0-9_]", "_", a.name)
+    for option in ("flash", "out", "control", "bootrom", "capture"):
+        if getattr(a, option):
+            setattr(a, option, os.path.abspath(getattr(a, option)))
+    if not re.fullmatch(r"([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", a.mac) or int(a.mac[:2], 16) & 1:
+        fail(f"not the address of a station: {a.mac}")
+    if not re.fullmatch(r"[0-9A-Fa-f]{16}", a.serial):
+        fail("the serial number must have 16 hex digits")
+    if not os.path.isfile(a.flash) or os.path.getsize(a.flash) != FLASH_SIZE:
+        fail(f"{a.flash} is not a 2 MB flash image")
+    if not os.path.isfile(a.bootrom):
+        fail(f"{a.bootrom} is missing: tools/pico_w/fetch_bootrom.sh")
+    # Renode would create a TAP that is missing, if need be through sudo. That must never happen.
+    if not os.path.exists(f"/sys/class/net/{a.tap}/tun_flags"):
+        fail(f"there is no TAP {a.tap}; it has to be made before, in a container or network namespace")
+    boards = {None: "pico_w", "dummy": "pico_w_dummy_target"}
+    if a.target not in boards:
+        fail(f"unknown target {a.target}")
+    a.board = os.path.join(ROOT, f"platforms/boards/{boards[a.target]}.repl")
+    os.makedirs(a.out, exist_ok=True)
+    return a
+
+
+def main():
+    a = arguments()
+    stop = threading.Event()
+    for number in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, lambda *_: stop.set())
+    status = 0
+    with tempfile.TemporaryDirectory(prefix="pico_w_") as home:
+        renode = Renode(os.path.join(a.out, "monitor.txt"), home)
+        probe = Probe(a, renode)
+        try:
+            starter = threading.Thread(target=lambda: setattr(probe, "error", attempt(probe.start)), daemon=True)
+            starter.start()
+            while starter.is_alive() and not stop.is_set():
+                starter.join(0.1)
+            if not stop.is_set():
+                if probe.error:
+                    raise RuntimeError(probe.error)
+                serve(probe, a.control)
+                print("READY", flush=True)
+                while not stop.wait(0.2):
+                    if renode.process.poll() is not None:
+                        raise RuntimeError(f"Renode has ended by itself; see {a.out}/renode.log")
+        except RuntimeError as e:
+            print(f"launcher: {e}", file=sys.stderr, flush=True)
+            status = 1
+        finally:
+            end(renode)
+            if os.path.exists(a.control):
+                os.unlink(a.control)
+    sys.exit(status)
+
+
+def attempt(action):
+    try:
+        action()
+    except (RuntimeError, OSError) as e:
+        return str(e)
+    return None
+
+
+def end(renode):
+    """`quit` also saves the flash"""
+    try:
+        renode.process.stdin.write("quit\n")
+        renode.process.stdin.flush()
+        renode.process.wait(4)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    if renode.process.poll() is None:
+        renode.process.kill()
+        renode.process.wait()
+
+
+if __name__ == "__main__":
+    main()
