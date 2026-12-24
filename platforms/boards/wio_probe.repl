@@ -6,6 +6,10 @@ using "platforms/boards/wio_terminal_wifi_timing.repl"
 tc0:
     frequency: 16000000
 
+// The same clock for the UART to the radio, instead of the CPU's
+sercom0:
+    ClockFrequency: 16000000
+
 // The probe's log, read out of RAM as a debugger does
 rtt: Miscellaneous.RP2040_RTT @ sysbus
     memory: sram0
