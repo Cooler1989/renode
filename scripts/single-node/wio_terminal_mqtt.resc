@@ -1,0 +1,38 @@
+:name: Seeed Wio Terminal (MQTT)
+:description: rust_ot_wio with an emulated boiler, connected to an MQTT broker on this machine; see platforms/boards/wio_terminal.md.
+
+# Before: tools/wio_terminal/build_rust_firmware.sh net_provision mqtt; tools/wio_terminal/mqtt_broker.sh start
+$name?="wio_terminal"
+$bin?=@output/wio_terminal/mqtt.elf
+# writes access point and broker address into the emulated flash
+$provision?=@output/wio_terminal/net_provision.elf
+# port of the broker on this machine
+$mqttport?=1883
+
+using sysbus
+mach create $name
+machine LoadPlatformDescription @platforms/boards/wio_terminal_ot_boiler.repl
+
+# The radio start-up waits in a busy loop, which runs far slower than real time at the board's 120
+$mips?=40
+cpu0 PerformanceInMips $mips
+
+sysbus LoadELF $provision
+cpu0 VectorTableOffset 0x0
+emulation RunFor "1"
+
+macro reset
+"""
+    sysbus LoadELF $bin
+    cpu0 VectorTableOffset 0x0
+"""
+# runs the macro
+machine Reset
+
+# IDs that the controller probes
+boiler SetValue 27 0
+boiler SetValue 127 0
+
+sercom0.rtl8720 MapPort 1883 $mqttport
+showAnalyzer sercom2
+echo "Type 'start'; the firmware needs about 10 s until it is connected"

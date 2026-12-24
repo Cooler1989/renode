@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 
 using Antmicro.Migrant;
@@ -22,9 +24,13 @@ namespace Antmicro.Renode.Peripherals.Wireless
     // arguments or results; little endian.
     //
     // Answered: system version and ack, Wi-Fi on/off, MAC, scan, connect, disconnect, TCP/IP adapter, DHCP client and IP
-    // information. There is no radio and no network behind it: access points are entries of a list, "connected" is a state,
-    // and every lwIP socket call fails with -1. Nothing leaves the emulator.
-    public class RTL8720_ERPC : IUART, IGPIOReceiver
+    // information, and the lwIP socket calls of a TCP or UDP client. There is no radio: access points are entries of a list,
+    // "connected" is a state.
+    //
+    // Sockets are sockets of the host, on the loopback interface only: whatever address the firmware asks for, the traffic
+    // goes to 127.0.0.1, and UDP sockets are bound to 127.0.0.1. Nothing reaches the network, however the firmware is
+    // configured. MapPort sends a port to another one of the host. The host answers in its own time, not in virtual time.
+    public class RTL8720_ERPC : IUART, IGPIOReceiver, IDisposable
     {
         public RTL8720_ERPC(IMachine machine)
         {
@@ -44,6 +50,11 @@ namespace Antmicro.Renode.Peripherals.Wireless
         {
             powered = false;
             PowerDown();
+        }
+
+        public void Dispose()
+        {
+            CloseSockets();
         }
 
         public void OnGPIO(int number, bool value)
@@ -108,6 +119,17 @@ namespace Antmicro.Renode.Peripherals.Wireless
         {
             connectedTo = null;
             hasAddress = false;
+            CloseSockets();
+        }
+
+        // The firmware's connections and datagrams to this port go to another port of the host
+        public void MapPort(ushort port, ushort hostPort)
+        {
+            if(hostPort == 0)
+            {
+                throw new RecoverableException("The port of the host cannot be 0");
+            }
+            portMap[port] = hostPort;
         }
 
         public string FirmwareVersion { get; set; } = "2.1.3";
@@ -115,6 +137,12 @@ namespace Antmicro.Renode.Peripherals.Wireless
         public string ConnectedTo => connectedTo ?? "";
 
         public bool HasAddress => hasAddress;
+
+        public int OpenSockets => sockets.Count;
+
+        public ulong BytesSent { get; private set; }
+
+        public ulong BytesReceived { get; private set; }
 
         public uint RequestsHandled { get; private set; }
 
@@ -208,8 +236,7 @@ namespace Antmicro.Renode.Peripherals.Wireless
                 case Service.TcpIp:
                     return ExecuteTcpIp(request);
                 case Service.LwIp:
-                    this.Log(LogLevel.Warning, "Socket call {0}: sockets are not modelled, answering -1", request);
-                    return Result(-1);
+                    return ExecuteLwIp(request, arguments);
             }
             return null;
         }
@@ -282,7 +309,7 @@ namespace Antmicro.Renode.Peripherals.Wireless
                     return Result(0);
                 case 7: // address, netmask, gateway
                     var information = hasAddress
-                        ? new byte[] { 192, 168, 77, 2, 255, 255, 255, 0, 192, 168, 77, 1 }
+                        ? new byte[] { 192, 168, 77, 2, 255, 255, 255, 0 }.Concat(Gateway.GetAddressBytes()).ToArray()
                         : new byte[12];
                     return BitConverter.GetBytes(information.Length).Concat(information).Concat(Result(0)).ToArray();
                 case 13: // DHCP client start
@@ -290,9 +317,204 @@ namespace Antmicro.Renode.Peripherals.Wireless
                     return Result(hasAddress ? 0 : -1);
                 case 14: // DHCP client stop
                     hasAddress = false;
+                    CloseSockets();
                     return Result(0);
             }
             return null;
+        }
+
+        private byte[] ExecuteLwIp(byte request, Reader arguments)
+        {
+            switch(request)
+            {
+                case 18: // socket
+                    return Result(OpenSocket(arguments.ReadInt32(), arguments.ReadInt32()));
+                case 2: // bind
+                    return Result(WithSocket(arguments, socket => Bind(socket, arguments)));
+                case 7: // setsockopt: the options have no equivalent worth passing on
+                    return Result(WithSocket(arguments, socket => 0));
+                case 8: // close
+                    return Result(CloseSocket(arguments.ReadInt32()));
+                case 9: // connect
+                    return Result(WithSocket(arguments, socket => ConnectSocket(socket, arguments)));
+                case 12: // recv
+                    return Receive(arguments, false);
+                case 14: // recvfrom
+                    return Receive(arguments, true);
+                case 15: // send
+                    return Result(WithSocket(arguments, socket =>
+                    {
+                        var data = arguments.ReadBinary();
+                        return CountSent(socket.Host.Send(data));
+                    }));
+                case 17: // sendto
+                    return Result(WithSocket(arguments, socket => SendTo(socket, arguments)));
+                case 23: // fcntl: the sockets never block
+                    return Result(WithSocket(arguments, socket => 0));
+            }
+            this.Log(LogLevel.Warning, "Socket call {0} is not modelled, answering -1", request);
+            return Result(-1);
+        }
+
+        private int OpenSocket(int domain, int type)
+        {
+            if(!hasAddress || domain != AfInet || (type != SockStream && type != SockDgram))
+            {
+                this.Log(LogLevel.Warning, "Socket refused: domain {0}, type {1}, {2}", domain, type,
+                    hasAddress ? "not supported" : "no address yet");
+                return -1;
+            }
+            Socket host;
+            if(type == SockStream)
+            {
+                host = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            }
+            else
+            {
+                host = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            }
+            host.Blocking = false;
+            var descriptor = 0;
+            while(sockets.ContainsKey(descriptor))
+            {
+                descriptor++;
+            }
+            sockets.Add(descriptor, new GuestSocket { Host = host, IsStream = type == SockStream });
+            return descriptor;
+        }
+
+        private int CloseSocket(int descriptor)
+        {
+            if(!sockets.TryGetValue(descriptor, out var socket))
+            {
+                return -1;
+            }
+            sockets.Remove(descriptor);
+            socket.Host.Close();
+            return 0;
+        }
+
+        private void CloseSockets()
+        {
+            foreach(var socket in sockets.Values)
+            {
+                socket.Host.Close();
+            }
+            sockets.Clear();
+        }
+
+        // The first argument is the socket. A failure is -1, as from lwIP.
+        private int WithSocket(Reader arguments, Func<GuestSocket, int> action)
+        {
+            var descriptor = arguments.ReadInt32();
+            if(!sockets.TryGetValue(descriptor, out var socket))
+            {
+                this.Log(LogLevel.Debug, "Socket {0} is not open", descriptor);
+                return -1;
+            }
+            try
+            {
+                return action(socket);
+            }
+            catch(SocketException e)
+            {
+                this.Log(e.SocketErrorCode == SocketError.WouldBlock ? LogLevel.Noisy : LogLevel.Info,
+                    "Socket {0}: {1}", descriptor, e.SocketErrorCode);
+                return -1;
+            }
+        }
+
+        private int Bind(GuestSocket socket, Reader arguments)
+        {
+            var port = arguments.ReadAddress().Port;
+            socket.Host.Bind(new IPEndPoint(IPAddress.Loopback, port));
+            return 0;
+        }
+
+        private int ConnectSocket(GuestSocket socket, Reader arguments)
+        {
+            var guest = arguments.ReadAddress();
+            var host = ToHost(guest);
+            // A loopback connection succeeds or fails at once, so the emulation can wait for it
+            socket.Host.Blocking = true;
+            try
+            {
+                socket.Host.Connect(host);
+            }
+            finally
+            {
+                socket.Host.Blocking = false;
+            }
+            this.Log(LogLevel.Info, "Connected to {0}, asked for {1}", host, guest);
+            return 0;
+        }
+
+        private int SendTo(GuestSocket socket, Reader arguments)
+        {
+            var data = arguments.ReadBinary();
+            arguments.ReadInt32(); // flags
+            var guest = arguments.ReadAddress();
+            var host = ToHost(guest);
+            // An answer has to come from the address the firmware sent to
+            socket.Peers[host.Port] = guest;
+            return CountSent(socket.Host.SendTo(data, host));
+        }
+
+        private byte[] Receive(Reader arguments, bool withAddress)
+        {
+            var data = new byte[0];
+            var from = new IPEndPoint(IPAddress.Any, 0);
+            var result = WithSocket(arguments, socket =>
+            {
+                var buffer = new byte[Math.Min(arguments.ReadUInt32(), MaximumReceiveSize)];
+                int count;
+                if(socket.IsStream)
+                {
+                    count = socket.Host.Receive(buffer);
+                }
+                else
+                {
+                    if(!socket.Host.IsBound)
+                    {
+                        return -1;
+                    }
+                    EndPoint sender = new IPEndPoint(IPAddress.Any, 0);
+                    try
+                    {
+                        count = socket.Host.ReceiveFrom(buffer, ref sender);
+                    }
+                    catch(SocketException e) when(e.SocketErrorCode == SocketError.MessageSize)
+                    {
+                        // The rest of a longer datagram is lost, as with lwIP
+                        count = buffer.Length;
+                    }
+                    var hostPort = ((IPEndPoint)sender).Port;
+                    from = socket.Peers.TryGetValue(hostPort, out var guest) ? guest : new IPEndPoint(Gateway, hostPort);
+                }
+                data = buffer.Take(count).ToArray();
+                BytesReceived += (ulong)count;
+                return count;
+            });
+            IEnumerable<byte> reply = BitConverter.GetBytes(data.Length).Concat(data);
+            if(withAddress)
+            {
+                var address = new byte[] { SockAddrSize, AfInet, (byte)(from.Port >> 8), (byte)from.Port }
+                    .Concat(from.Address.GetAddressBytes()).Concat(new byte[8]).ToArray();
+                reply = reply.Concat(BitConverter.GetBytes(address.Length)).Concat(address).Concat(BitConverter.GetBytes(address.Length));
+            }
+            return reply.Concat(Result(result)).ToArray();
+        }
+
+        private int CountSent(int count)
+        {
+            BytesSent += (ulong)count;
+            return count;
+        }
+
+        // The only place that makes an address of the host: always loopback
+        private IPEndPoint ToHost(IPEndPoint guest)
+        {
+            return new IPEndPoint(IPAddress.Loopback, portMap.TryGetValue((ushort)guest.Port, out var port) ? port : guest.Port);
         }
 
         // The host asks for a fixed number of records and expects exactly that many
@@ -352,6 +574,9 @@ namespace Antmicro.Renode.Peripherals.Wireless
         private readonly List<byte> receiveBuffer = new List<byte>();
         private readonly Queue<byte[]> replies = new Queue<byte[]>();
         private readonly List<AccessPoint> accessPoints = new List<AccessPoint>();
+        [Transient]
+        private readonly Dictionary<int, GuestSocket> sockets = new Dictionary<int, GuestSocket>();
+        private readonly Dictionary<ushort, ushort> portMap = new Dictionary<ushort, ushort>();
         private readonly LimitTimer replyTimer;
         private readonly LimitTimer scanTimer;
 
@@ -361,6 +586,14 @@ namespace Antmicro.Renode.Peripherals.Wireless
         private const byte Invocation = 0;
         private const byte Reply = 2;
         private const uint Wpa2AesPsk = 0x00400004;
+        private const int AfInet = 2;
+        private const int SockStream = 1;
+        private const int SockDgram = 2;
+        private const byte SockAddrSize = 16;
+        // The reply has to fit the 16-bit length of a frame; the firmware asks for much less
+        private const uint MaximumReceiveSize = 1460;
+
+        private static readonly IPAddress Gateway = new IPAddress(new byte[] { 192, 168, 77, 1 });
 
         private class AccessPoint
         {
@@ -368,6 +601,14 @@ namespace Antmicro.Renode.Peripherals.Wireless
             public string Password;
             public uint Channel;
             public short Signal;
+        }
+
+        private class GuestSocket
+        {
+            public Socket Host;
+            public bool IsStream;
+            // port of the host -> address the firmware used
+            public readonly Dictionary<int, IPEndPoint> Peers = new Dictionary<int, IPEndPoint>();
         }
 
         private class Reader
@@ -387,16 +628,42 @@ namespace Antmicro.Renode.Peripherals.Wireless
                 return (ushort)(ReadByte() | (ReadByte() << 8));
             }
 
-            public string ReadString()
+            public uint ReadUInt32()
             {
-                var length = ReadUInt16() | (ReadUInt16() << 16);
-                if(length < 0 || length > data.Length - position)
+                return ReadUInt16() | ((uint)ReadUInt16() << 16);
+            }
+
+            public int ReadInt32()
+            {
+                return (int)ReadUInt32();
+            }
+
+            public byte[] ReadBinary()
+            {
+                var length = ReadUInt32();
+                if(length > data.Length - position)
                 {
                     throw new IndexOutOfRangeException();
                 }
-                var result = Encoding.UTF8.GetString(data, position, length);
-                position += length;
+                var result = data.Skip(position).Take((int)length).ToArray();
+                position += (int)length;
                 return result;
+            }
+
+            public string ReadString()
+            {
+                return Encoding.UTF8.GetString(ReadBinary());
+            }
+
+            // sockaddr_in: size, family, port and address, big endian
+            public IPEndPoint ReadAddress()
+            {
+                var address = ReadBinary();
+                if(address.Length < 8)
+                {
+                    throw new IndexOutOfRangeException();
+                }
+                return new IPEndPoint(new IPAddress(address.Skip(4).Take(4).ToArray()), (address[2] << 8) | address[3]);
             }
 
             private int position;

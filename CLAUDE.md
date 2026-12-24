@@ -39,7 +39,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `platforms/cpus/atsamd5x/SAMD5_WDT.cs`, `SAMD5_RSTC.cs` | watchdog, reset controller (`RCAUSE`) |
 | `platforms/cpus/atsamd5x/SAMD5_SERCOM_SPI.cs` | SERCOM as SPI master with one device: LCD, microSD, header |
 | `platforms/cpus/atsamd5x/ILI9341.cs` | the display; `sysbus.sercom7.lcd SaveScreenshot @file.png` |
-| `platforms/cpus/atsamd5x/RTL8720_ERPC.cs` | the Wi-Fi coprocessor's eRPC interface: scan, connect, DHCP; no sockets |
+| `platforms/cpus/atsamd5x/RTL8720_ERPC.cs` | the Wi-Fi coprocessor's eRPC interface: scan, connect, DHCP, client sockets mapped to 127.0.0.1 |
 | `platforms/cpus/atsamd5x/SAMD5_Stub.cs` | register-file stub used for every block that is not modelled |
 | `platforms/cpus/atsamd5x/SAMD5_SerialWriteTap.cs` | debugging aid: shows SerialUSB output by hooking the firmware's write function |
 | `scripts/pydev/samd5-clocks.py` | makes clock/oscillator status registers report ready |
@@ -47,6 +47,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `scripts/single-node/wio_terminal.resc` | loads the board and an ELF, Serial1 in a UART window |
 | `scripts/single-node/wio_terminal_headless.resc` | same without windows, Serial1 goes to `$uartlog` |
 | `scripts/single-node/wio_terminal_sdcard.resc` | inserts a card image (`$sdimage`) into the microSD slot |
+| `scripts/single-node/wio_terminal_mqtt.resc` | `rust_ot_wio` with an emulated boiler and an MQTT broker on this machine |
 | `scripts/single-node/wio_terminal_cpp.resc` | C++ firmware with the SerialUSB tap |
 | `tests/peripherals/SAMD5_*.robot` | peripheral tests, no firmware needed (listed in `tests/tests.yaml`) |
 | `tests/platforms/wio_terminal_rust*.robot` | `rust_ot_wio` tests (need the built ELFs), one file per topic so they run in parallel; shared keywords in `tests/platforms/wio_terminal_common/` |
@@ -54,6 +55,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `tests/platforms/wio_terminal.robot` | smoke test: waits for a line on Serial1 (needs your ELF) |
 | `tools/wio_terminal/build_rust_firmware.sh` | builds the `rust_ot_wio` variants into `output/wio_terminal/<variant>.elf` |
 | `tools/wio_terminal/build_cpp_firmware.sh` | builds the C++ firmware's committed HEAD into `output/wio_terminal/cpp_<env>.elf` |
+| `tools/wio_terminal/mqtt_broker.sh` | Mosquitto in Docker on 127.0.0.1: start, watch, pub, stop |
 | `tools/wio_terminal/make_sd_image.sh` | creates an empty card image with a FAT16 partition |
 | `tools/wio_terminal/run_tests.sh` | runs the regression set |
 | `tools/export-patches.sh` | exports the local commits as `git am` patches |
@@ -110,7 +112,8 @@ interrupt.
   rather than RTT or semihosting).
 - ADC: conversions are always ready and read 0.
 - Accelerometer: bus transfers succeed but return zeros.
-- Wi-Fi beyond the link: `rust_ot_wio` scans, associates and gets an address, but every socket call fails. The
+- Wi-Fi: `rust_ot_wio` connects and has TCP/UDP client sockets, but every destination is 127.0.0.1 of this machine. Keep it
+  that way: the real MQTT broker and Home Assistant must stay out of reach. No TCP servers. The
   C++ firmware's Wi-Fi uses SERCOM1, where nothing is connected. No QSPI flash is attached.
 - In NVMCTRL: SmartEEPROM, user/aux pages, bank swap, security bit, ECC.
 
@@ -120,12 +123,11 @@ boot and clock bring-up, button-driven logic, and firmware built with a simulate
 
 ## Status
 
-M0 to M11 of the plan are done: both firmwares run with their real OpenTherm drivers against an emulated boiler
+M0 to M12 of the plan are done: both firmwares run with their real OpenTherm drivers against an emulated boiler
 (and `ot_proxy` with an emulated thermostat). Open:
 
-- M12, Wi-Fi: steps 1 and 2 (version, scan, connect, address) are done for the Rust firmware. Step 3, sockets, waits for
-  the owner's decision whether emulated firmware may reach the host's network; see the plan.
-- M13, USB: not started. The plan asks for the owner's approval of a design first.
+- M12, Wi-Fi: done for the Rust firmware only, including MQTT with a broker in Docker.
+- M13, USB: skipped for now by the owner.
 - The C++ firmware needs a slower emulated core to run at a usable speed (`$mips` in `wio_terminal_cpp.resc`): its idle
   task never sleeps.
 

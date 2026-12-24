@@ -165,13 +165,41 @@ i @scripts/single-node/wio_terminal_sdcard.resc
 ## Wi-Fi
 
 `sysbus.sercom0.rtl8720` answers the eRPC calls of the coprocessor for version, MAC, scan, connect, DHCP and IP information. It
-is written from the crate `seeed-erpc`. There is no network behind it: the station gets 192.168.77.2, socket calls return -1.
+is written from the crate `seeed-erpc`. The station gets 192.168.77.2, the gateway is 192.168.77.1.
+
+Socket calls of a TCP or UDP client (`Socket`, `Bind`, `Connect`, `Send`, `Recv`, `Sendto`, `Recvfrom`, `Fcntl`, `Setsockopt`,
+`Close`) use sockets of the host, **on 127.0.0.1 only**: whatever address the firmware asks for, the traffic goes to this
+machine, so the emulated firmware cannot reach a real broker or Home Assistant. The one way around this is a program on this
+machine that forwards a port. TCP servers (`Listen`, `Accept`) are not modelled.
 
 - Access points: `RENODE-AP` (password `renode-password`) and the open `RENODE-OPEN`. `ClearAccessPoints`,
   `AddAccessPoint "name" "password" 6 -50`; `DropConnection` ends the association.
-- `ConnectedTo`, `HasAddress`, `RequestsHandled`, `BadFrames` show its state.
+- `MapPort 1883 18830` sends the firmware's traffic for port 1883 to port 18830 of this machine.
+- `ConnectedTo`, `HasAddress`, `RequestsHandled`, `BadFrames`, `OpenSockets`, `BytesSent`, `BytesReceived` show its state.
 - Credentials: run `net_provision.elf` first (on `wio_terminal_semihosting.repl` to see its output), then `machine Reset`, load `wifi.elf`
   and set the vector table again. The flash keeps the settings. `tests/platforms/wio_terminal_rust_wifi.robot` does this.
+
+### MQTT broker in Docker
+
+```bash
+tools/wio_terminal/build_rust_firmware.sh net_provision mqtt
+tools/wio_terminal/mqtt_broker.sh start                        # Mosquitto on 127.0.0.1:1883, anonymous
+./renode -e 'i @scripts/single-node/wio_terminal_mqtt.resc; start'
+
+tools/wio_terminal/mqtt_broker.sh watch                        # all messages, in another terminal
+tools/wio_terminal/mqtt_broker.sh pub wio_opentherm/wio_ot_02524e444501/cmd/ch_setpoint 52
+tools/wio_terminal/mqtt_broker.sh stop                         # also forgets all retained messages
+```
+
+The firmware runs its real OpenTherm driver against `sysbus.boiler`: `boiler SetValue 25 0x3780` (55.5 degrees) shows up in the
+`state` topic, and the setpoint command arrives in `boiler GetValue 1` (0x3400). If port 1883 is taken, use
+`MQTT_PORT=18830 tools/wio_terminal/mqtt_broker.sh start` and set `$mqttport=18830` before `i`.
+
+- The broker works in real time, the firmware in virtual time. If the emulation is paused for more than 90 s, the broker drops
+  the session; the firmware connects again.
+- `$mips` is 40 instead of 120, because the start-up of the radio waits in a busy loop.
+- `net_provision.elf` also stores 192.168.77.1:5514 as UDP log collector: `nc -klu 127.0.0.1 5514` shows that log. Time sync goes to
+  the gateway, port 123.
 
 ## Watchdog and reset cause
 
@@ -229,7 +257,7 @@ each ELF to `output/wio_terminal/<variant>.elf`. Variants: `sim`
 (`boiler_controller --features boiler-simulation,log-uart`), `sim_polling` (+
 `buttons-polling`), `sim_sdcard` (+ `log-sdcard`), `hw` (`log-uart`, real OpenTherm bus), `proxy_sim`, `proxy`, and
 `hw_mfrq`, `proxy_mfrq` (the same with the timer/DMA OpenTherm driver, `ot-mfrq`);
-`wifi` (`network-wifi`) and the examples `wifi_scan` and `net_provision`.
+`wifi` (`network-wifi`), `mqtt` (release build: `ot-mfrq,network-wifi,net-mqtt,net-time,net-log`) and the examples `wifi_scan` and `net_provision`.
 
 ```
 tools/wio_terminal/build_rust_firmware.sh
@@ -256,7 +284,7 @@ The test is not listed in `tests/tests.yaml` because it needs your ELF. The flas
 - ADC: `analogRead()` waits forever.
 - TCC/RTC: they do not count. `analogWrite()` on a TCC pin does nothing.
 - Accelerometer, QSPI flash: transfers succeed but reads return 0.
-- RTL8720D: sockets and Bluetooth.
+- RTL8720D: TCP servers and Bluetooth.
 
 ## If it hangs at boot
 
