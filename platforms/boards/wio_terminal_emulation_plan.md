@@ -15,7 +15,7 @@ Milestones are ordered from easiest to hardest. Each one says how the feature is
 **stubbed until it exists**, so later milestones are never blocked by earlier ones being
 imperfect.
 
-**Status 2026-12-24:** M0 to M11 are done, M12 and M13 are open. Where the implementation differs from the text below:
+**Status 2026-12-24:** M0 to M11 are done, M12 is done up to step 2 for the Rust firmware, M13 is open. Where the implementation differs from the text below:
 
 - The models are connected by GPIO lines in `wio_terminal.repl` (EIC event -> EVSYS -> TC, requests -> DMAC), not by C# events.
 - M2 uses `SAMD5_Stub.cs` instead of a Python register file.
@@ -24,6 +24,14 @@ imperfect.
 - The receive queue of the USART is unlimited by default, the hardware's two characters are an option.
 - The older Rust driver waits 20 s for an answer, so the missing-answer test runs with `ot-mfrq` only.
 - Section 2 describes the state before this work.
+
+**Decision needed for M12 step 3 (sockets).** `rust_ot_wio` (`src/platform/network.rs`) uses these lwIP calls: `Socket`, `Setsockopt`,
+`Fcntl`, `Bind`, `Connect`, `Send`, `Recv`, `Sendto`, `Recvfrom`, `Close`. They can be served in two ways:
+
+1. Bridge them to sockets of the host, as this plan says. The firmware then reaches the real network, including a real
+   MQTT broker and Home Assistant, and could act on them.
+2. Bridge to loopback addresses only (recommended): every destination is mapped to 127.0.0.1, so a broker on the
+   development machine can be used and nothing else is reachable.
 
 ---
 

@@ -27,6 +27,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `platforms/boards/wio_terminal_emulation_plan.md` | milestone plan (M0–M13) for extending the platform; its section 1 has the rules for every step |
 | `platforms/boards/wio_terminal_nvs_requirements.md` | requirements the NVMCTRL model was written to |
 | `platforms/boards/wio_terminal_usbtap.repl`, `wio_terminal_usbtap_ot_boiler.repl` | the board plus the SerialUSB tap for the C++ firmware, without and with the emulated boiler |
+| `platforms/boards/wio_terminal_semihosting.repl` | the board plus a semihosting console |
 | `platforms/cpus/atsamd5x/SAMD5_NVMCTRL.cs` | flash controller + flash array model |
 | `platforms/cpus/atsamd5x/SAMD5_PORT.cs` | PORT group model (PINCFG, PMUX, WRCONFIG) |
 | `platforms/cpus/atsamd5x/SAMD5_EIC.cs` | external interrupt controller: edge/level sense, 16 interrupt lines, event outputs |
@@ -38,10 +39,11 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `platforms/cpus/atsamd5x/SAMD5_WDT.cs`, `SAMD5_RSTC.cs` | watchdog, reset controller (`RCAUSE`) |
 | `platforms/cpus/atsamd5x/SAMD5_SERCOM_SPI.cs` | SERCOM as SPI master with one device: LCD, microSD, header |
 | `platforms/cpus/atsamd5x/ILI9341.cs` | the display; `sysbus.sercom7.lcd SaveScreenshot @file.png` |
+| `platforms/cpus/atsamd5x/RTL8720_ERPC.cs` | the Wi-Fi coprocessor's eRPC interface: scan, connect, DHCP; no sockets |
 | `platforms/cpus/atsamd5x/SAMD5_Stub.cs` | register-file stub used for every block that is not modelled |
 | `platforms/cpus/atsamd5x/SAMD5_SerialWriteTap.cs` | debugging aid: shows SerialUSB output by hooking the firmware's write function |
 | `scripts/pydev/samd5-clocks.py` | makes clock/oscillator status registers report ready |
-| `scripts/pydev/samd5-sercom-sink.py` | SERCOMs that are not modelled (I2C, SERCOM0): transfers complete at once, data discarded |
+| `scripts/pydev/samd5-sercom-sink.py` | SERCOMs that are not modelled (I2C): transfers complete at once, data discarded |
 | `scripts/single-node/wio_terminal.resc` | loads the board and an ELF, Serial1 in a UART window |
 | `scripts/single-node/wio_terminal_headless.resc` | same without windows, Serial1 goes to `$uartlog` |
 | `scripts/single-node/wio_terminal_sdcard.resc` | inserts a card image (`$sdimage`) into the microSD slot |
@@ -76,7 +78,7 @@ export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH   # .NET 10 SDK, insta
 ./renode --disable-xwt --console --plain -e '$bin=@/abs/app.elf; $vtor=0x0; $uartlog=@/tmp/uart.log; i @scripts/single-node/wio_terminal_headless.resc; start'
 
 # Firmware images for the tests
-tools/wio_terminal/build_rust_firmware.sh [sim|sim_polling|sim_sdcard|hw|hw_mfrq|proxy_sim|proxy|proxy_mfrq ...]
+tools/wio_terminal/build_rust_firmware.sh [variant ...]   # list in the script, default all
 tools/wio_terminal/build_cpp_firmware.sh     # default env: new_opentherm_env
 
 # Tests
@@ -107,7 +109,9 @@ interrupt.
   Firmware must log on **Serial1 / SERCOM2 UART** (for `rust_ot_wio`, the `log-uart` sink
   rather than RTT or semihosting).
 - ADC: conversions are always ready and read 0.
-- Accelerometer, the RTL8720D Wi-Fi coprocessor: bus transfers succeed but return zeros. No QSPI flash is attached.
+- Accelerometer: bus transfers succeed but return zeros.
+- Wi-Fi beyond the link: `rust_ot_wio` scans, associates and gets an address, but every socket call fails. The
+  C++ firmware's Wi-Fi uses SERCOM1, where nothing is connected. No QSPI flash is attached.
 - In NVMCTRL: SmartEEPROM, user/aux pages, bank swap, security bit, ECC.
 
 Practical uses: NVS / flash-layout logic (`rust_ot_wio` `nvs-samd`, the C++ `nvs_samd51`),
@@ -119,8 +123,9 @@ boot and clock bring-up, button-driven logic, and firmware built with a simulate
 M0 to M11 of the plan are done: both firmwares run with their real OpenTherm drivers against an emulated boiler
 (and `ot_proxy` with an emulated thermostat). Open:
 
-- M12, the RTL8720 Wi-Fi coprocessor, and M13, USB: not started, both optional and very hard. The plan asks for
-  the owner's approval of a design before M13, and of the list of socket calls within M12.
+- M12, Wi-Fi: steps 1 and 2 (version, scan, connect, address) are done for the Rust firmware. Step 3, sockets, waits for
+  the owner's decision whether emulated firmware may reach the host's network; see the plan.
+- M13, USB: not started. The plan asks for the owner's approval of a design first.
 - The C++ firmware needs a slower emulated core to run at a usable speed (`$mips` in `wio_terminal_cpp.resc`): its idle
   task never sleeps.
 

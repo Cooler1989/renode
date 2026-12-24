@@ -24,7 +24,13 @@ sim_sdcard|bin|boiler_controller|boiler-simulation,log-uart,log-sdcard
 proxy_sim|bin|ot_proxy|boiler-simulation,thermostat-simulation,log-uart
 proxy|bin|ot_proxy|log-uart
 proxy_mfrq|bin|ot_proxy|log-uart,ot-mfrq
+wifi|bin|boiler_controller|boiler-simulation,log-uart,network-wifi
+wifi_scan|example|wifi_scan|
+net_provision|example|net_provision|nvs-samd
 "
+
+# Settings that net_provision writes: the access point of the emulated Wi-Fi coprocessor (RTL8720_ERPC.cs)
+export WIFI_SSID=RENODE-AP WIFI_PASS=renode-password NET_ENABLED=1
 
 mkdir -p "$OUT"
 failed=0

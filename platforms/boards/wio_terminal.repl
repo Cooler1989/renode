@@ -56,6 +56,7 @@ clocks: Python.PythonPeripheral @ sysbus 0x40001000
 // PORT groups A-D
 gpioA: GPIOPort.SAMD5_PORT @ sysbus 0x41008000
     15 -> user_led@0
+    18 -> rtl8720@0
     preinit:
         include @platforms/cpus/atsamd5x/SAMD5_PORT.cs
 
@@ -129,18 +130,21 @@ switch_press: Miscellaneous.Button @ gpioD 10
     invert: true
     -> gpioD@10 | eic@5
 
-// SPI1, RTL8720D SPI
-sercom0: Python.PythonPeripheral @ sysbus 0x40003000
-    size: 0x100
-    initable: true
-    filename: "scripts/pydev/samd5-sercom-sink.py"
+// RTL8720D Wi-Fi coprocessor: the UART that the Rust firmware uses (PB24/PC24). The Arduino core calls this SERCOM SPI1.
+sercom0: UART.SAMD5_SERCOM_USART @ sysbus 0x40003000
+    [0-3] -> nvic@[46-49]
+    [4-5] -> dmac@[4-5]
+    preinit:
+        include @platforms/cpus/atsamd5x/SAMD5_SERCOM_USART.cs
+
+rtl8720: Wireless.RTL8720_ERPC @ sercom0
+    preinit:
+        include @platforms/cpus/atsamd5x/RTL8720_ERPC.cs
 
 // Serial2, RTL8720D UART
 sercom1: UART.SAMD5_SERCOM_USART @ sysbus 0x40003400
     [0-3] -> nvic@[50-53]
     [4-5] -> dmac@[6-7]
-    preinit:
-        include @platforms/cpus/atsamd5x/SAMD5_SERCOM_USART.cs
 
 // Serial1, UART on the 40-pin header (BCM14/BCM15)
 sercom2: UART.SAMD5_SERCOM_USART @ sysbus 0x41012000

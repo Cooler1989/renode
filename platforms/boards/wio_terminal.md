@@ -17,8 +17,10 @@ Runs an Arduino (Seeed SAMD core) or Embassy ELF for the Wio Terminal (ATSAMD51P
 | `platforms/cpus/atsamd5x/SAMD5_SERCOM_SPI.cs` | SERCOM as SPI master (LCD, microSD, header) |
 | `platforms/cpus/atsamd5x/ILI9341.cs` | Display |
 | `scripts/single-node/wio_terminal_sdcard.resc` | Inserts a card image into the microSD slot |
+| `platforms/cpus/atsamd5x/RTL8720_ERPC.cs` | Wi-Fi coprocessor, eRPC interface |
+| `platforms/boards/wio_terminal_semihosting.repl` | Board with a semihosting console |
 | `scripts/pydev/samd5-clocks.py` | Makes clock/oscillator status registers report ready, so clock init does not spin |
-| `scripts/pydev/samd5-sercom-sink.py` | I2C SERCOMs and SERCOM0: transfers complete at once, data is discarded |
+| `scripts/pydev/samd5-sercom-sink.py` | I2C SERCOMs: transfers complete at once, data is discarded |
 | `scripts/single-node/wio_terminal.resc` | Loads the board and your ELF |
 | `tests/platforms/wio_terminal.robot` | Smoke test: waits for a line on Serial1 |
 | `tests/peripherals/SAMD5_NVMCTRL.robot` | Flash controller tests (listed in `tests/tests.yaml`) |
@@ -160,6 +162,17 @@ i @scripts/single-node/wio_terminal_sdcard.resc
 `tools/wio_terminal/make_sd_image.sh card.img` creates an empty 64 MiB card. The firmware writes to the file; after `Clear` or
 `quit` look at it with `mdir -i card.img@@1M ::` and `mtype -i card.img@@1M ::BOILER0.LOG`.
 
+## Wi-Fi
+
+`sysbus.sercom0.rtl8720` answers the eRPC calls of the coprocessor for version, MAC, scan, connect, DHCP and IP information. It
+is written from the crate `seeed-erpc`. There is no network behind it: the station gets 192.168.77.2, socket calls return -1.
+
+- Access points: `RENODE-AP` (password `renode-password`) and the open `RENODE-OPEN`. `ClearAccessPoints`,
+  `AddAccessPoint "name" "password" 6 -50`; `DropConnection` ends the association.
+- `ConnectedTo`, `HasAddress`, `RequestsHandled`, `BadFrames` show its state.
+- Credentials: run `net_provision.elf` first (on `wio_terminal_semihosting.repl` to see its output), then `machine Reset`, load `wifi.elf`
+  and set the vector table again. The flash keeps the settings. `tests/platforms/wio_terminal_rust_wifi.robot` does this.
+
 ## Watchdog and reset cause
 
 `SAMD5_WDT` runs from the 1.024 kHz clock, with early warning and window mode. It is off after every reset: the NVM User Row
@@ -215,7 +228,8 @@ tools/wio_terminal/build_cpp_firmware.sh
 each ELF to `output/wio_terminal/<variant>.elf`. Variants: `sim`
 (`boiler_controller --features boiler-simulation,log-uart`), `sim_polling` (+
 `buttons-polling`), `sim_sdcard` (+ `log-sdcard`), `hw` (`log-uart`, real OpenTherm bus), `proxy_sim`, `proxy`, and
-`hw_mfrq`, `proxy_mfrq` (the same with the timer/DMA OpenTherm driver, `ot-mfrq`).
+`hw_mfrq`, `proxy_mfrq` (the same with the timer/DMA OpenTherm driver, `ot-mfrq`);
+`wifi` (`network-wifi`) and the examples `wifi_scan` and `net_provision`.
 
 ```
 tools/wio_terminal/build_rust_firmware.sh
@@ -241,7 +255,8 @@ The test is not listed in `tests/tests.yaml` because it needs your ELF. The flas
 - USB: `Serial` is silent and `while (!Serial)` hangs.
 - ADC: `analogRead()` waits forever.
 - TCC/RTC: they do not count. `analogWrite()` on a TCC pin does nothing.
-- Accelerometer, QSPI flash, RTL8720D Wi-Fi/BLE: transfers succeed but reads return 0.
+- Accelerometer, QSPI flash: transfers succeed but reads return 0.
+- RTL8720D: sockets and Bluetooth.
 
 ## If it hangs at boot
 

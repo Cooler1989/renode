@@ -1,0 +1,6 @@
+// Wio Terminal with a semihosting console (cpu0.semihosting.console), for firmware that prints over the debug probe.
+using "./wio_terminal.repl"
+
+semihosting: CPU.SemihostingHandler @ cpu0
+
+console: UART.SemihostingUart @ semihosting
