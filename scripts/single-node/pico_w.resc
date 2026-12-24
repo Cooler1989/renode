@@ -1,0 +1,18 @@
+:name: Raspberry Pi Pico W
+:description: Pico W from a flash image, without windows. The firmware's RTT log goes to $rttlog. Set $flash (and $rttlog, $elf) before including.
+
+# $flash:   2 MB image, made with tools/pico_w/make_flash.py
+# $rttlog:  raw RTT output, for defmt-print
+# $bootrom: made with tools/pico_w/fetch_bootrom.sh
+$name?="pico_w"
+$rttlog?=@pico_w.rtt
+$bootrom?=@output/pico_w/bootrom.bin
+
+using sysbus
+mach create $name
+machine LoadPlatformDescription @platforms/boards/pico_w.repl
+
+# Loaded once: like the chip's, the flash keeps its contents over a reset
+sysbus LoadBinary $bootrom 0x0
+sysbus LoadBinary $flash 0x10000000
+rtt CreateFileBackend $rttlog

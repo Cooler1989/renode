@@ -1,0 +1,2 @@
+// Raspberry Pi Pico W: RP2040, 2 MB flash and the CYW43439 for Wi-Fi. See pico_w.md.
+using "platforms/cpus/rp2040.repl"

@@ -301,6 +301,10 @@
 - tests/peripherals/SAMD5_SERCOM_USART.robot
 - tests/peripherals/SAMD5_TC.robot
 - tests/peripherals/SAMD5_WDT.robot
+- tests/peripherals/RP2040_Flash.robot
+- tests/peripherals/RP2040_GPIO.robot
+- tests/peripherals/RP2040_SIO.robot
+- tests/peripherals/RP2040_System.robot
 - tests/tools/renode-test.robot
 
 - signal_handling:

@@ -3,7 +3,7 @@
 **Goal:** develop and test the egs-probe firmware without hardware. The hub tests use the same board.
 Each milestone ends with its own robot test, the full regression set and one commit. The release files run unchanged.
 
-**Status 2026-12-24:** started. Requirements seen from outside, and what the firmware uses of each block, are in the firmware repo:
+**Status 2026-12-24:** M0 done. Requirements seen from outside, and what the firmware uses of each block, are in the firmware repo:
 `~/projects/embedded_gdb_server/docs/plan/08-renode-requirements.md` (called "08" here).
 
 ## Rules for every step
@@ -18,9 +18,15 @@ Each milestone ends with its own robot test, the full regression set and one com
 7. The platform loads without internet access, and nothing listens on other addresses than 127.0.0.1.
 8. The rest is as in section 1 of `wio_terminal_emulation_plan.md`.
 
+## What turned out differently
+- **The `matgla` models are not used,** only read for comparison. Reading them showed too much that this firmware depends on: open-drain
+  pins and changes of direction do not work, a core gets a spinlock twice, a watchdog reset clears the RAM (the log is there), timer
+  interrupts cannot be switched off, and flash transfers run on a clocked thread, which their authors blame for hangs. All models
+  here are written new, from the datasheet, the SVD and `embassy-rp`.
+
 ## Choices
 - **Renode, not RP2040Sharp.** I found no USB access from outside, GDB on core 0 only, flash writes by hooks, and a BUSL licence. The SAMD51 target is already here.
-- **Start from `matgla/Renode_RP2040`** (MIT, last changed 2026-12-05, so not frozen): clocks, SIO, timer, DMA, flash, UART, GPIO, watchdog. Copied at a fixed commit, then corrected.
+- **Start from `matgla/Renode_RP2040`** (changed, see above; MIT, last changed 2026-12-05, so not frozen): clocks, SIO, timer, DMA, flash, UART, GPIO, watchdog. Copied at a fixed commit, then corrected.
 - **Our own PIO model in C#.** Theirs is a native library, clocked as an extra CPU, with no DMA or interrupts connected. Ours runs real PIO instructions until the program blocks.
 - This differs from 08, which suggests interpreting the FIFO words: PIO programs under development must run too.
 - **USB stays an idle stub:** the firmware starts with nothing connected. So network and hub settings are written into the flash image by a small tool that uses the firmware's `egs-settings` crate.

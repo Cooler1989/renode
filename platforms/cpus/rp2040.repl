@@ -1,0 +1,172 @@
+// Raspberry Pi RP2040. The models are in platforms/cpus/rp2040; what they leave out is in platforms/boards/pico_w.md.
+// The chip starts from its boot ROM, which has to be loaded at 0x0 first: tools/pico_w/fetch_bootrom.sh.
+
+bootrom: Memory.MappedMemory @ sysbus 0x00000000
+    size: 0x4000
+
+flash: Memory.MappedMemory @ {
+        sysbus 0x10000000;
+        sysbus 0x11000000;
+        sysbus 0x12000000;
+        sysbus 0x13000000
+    }
+    size: 0x200000
+
+xipSram: Memory.MappedMemory @ sysbus 0x15000000
+    size: 0x4000
+
+sram: Memory.MappedMemory @ sysbus 0x20000000
+    size: 0x42000
+
+cpu0: CPU.CortexM @ sysbus
+    cpuType: "cortex-m0+"
+    id: 0
+    nvic: nvic0
+    PerformanceInMips: 125
+    InitVectorTableOffset: 0
+    preinit:
+        // One core after the other: always the same order, and no two accesses at the same time
+        emulation SetGlobalSerialExecution true
+        include @platforms/cpus/rp2040/RP2040_Base.cs
+        include @platforms/cpus/rp2040/RP2040_Clocks.cs
+        include @platforms/cpus/rp2040/RP2040_System.cs
+        include @platforms/cpus/rp2040/RP2040_GPIO.cs
+        include @platforms/cpus/rp2040/RP2040_SIO.cs
+        include @platforms/cpus/rp2040/RP2040_Flash.cs
+        include @platforms/cpus/rp2040/RP2040_RTT.cs
+
+cpu1: CPU.CortexM @ sysbus
+    cpuType: "cortex-m0+"
+    id: 1
+    nvic: nvic1
+    PerformanceInMips: 125
+    InitVectorTableOffset: 0
+
+nvic0: IRQControllers.NVIC @ sysbus new Bus.BusPointRegistration { address: 0xE000E000; cpu: cpu0 }
+    priorityMask: 0xC0
+    systickFrequency: 125000000
+    -> cpu0@0
+    SystemResetRequest -> watchdog@0
+
+nvic1: IRQControllers.NVIC @ sysbus new Bus.BusPointRegistration { address: 0xE000E000; cpu: cpu1 }
+    priorityMask: 0xC0
+    systickFrequency: 125000000
+    -> cpu1@0
+    SystemResetRequest -> watchdog@0
+
+sysinfo: Miscellaneous.RP2040_SysInfo @ sysbus 0x40000000
+
+syscfg: Miscellaneous.RP2040_Stub @ sysbus 0x40004000
+    resetValues: "0x08=0x10000000,0x14=0x66"
+    quiet: true
+
+clocks: Miscellaneous.RP2040_Clocks @ sysbus 0x40008000
+    xosc: xosc
+    rosc: rosc
+    pllSys: pllSys
+    pllUsb: pllUsb
+    nvic0: nvic0
+    nvic1: nvic1
+    IRQ -> nvic0@17 | nvic1@17
+
+resets: Miscellaneous.RP2040_Resets @ sysbus 0x4000C000
+
+psm: Miscellaneous.RP2040_PSM @ sysbus 0x40010000
+    core1: cpu1
+    sio: sio
+
+gpio: GPIOPort.RP2040_GPIO @ sysbus 0x40014000
+    IRQ0 -> nvic0@13
+    IRQ1 -> nvic1@13
+
+gpioQspi: GPIOPort.RP2040_GPIO @ sysbus 0x40018000
+    numberOfPins: 6
+    IRQ0 -> nvic0@14
+    IRQ1 -> nvic1@14
+
+pads: GPIOPort.RP2040_Pads @ sysbus 0x4001C000
+    gpio: gpio
+
+padsQspi: GPIOPort.RP2040_Pads @ sysbus 0x40020000
+    gpio: gpioQspi
+    qspi: true
+
+xosc: Miscellaneous.RP2040_XOSC @ sysbus 0x40024000
+
+pllSys: Miscellaneous.RP2040_PLL @ sysbus 0x40028000
+    xosc: xosc
+
+pllUsb: Miscellaneous.RP2040_PLL @ sysbus 0x4002C000
+    xosc: xosc
+
+busctrl: Miscellaneous.RP2040_Stub @ sysbus 0x40030000
+
+uart0: Miscellaneous.RP2040_Stub @ sysbus 0x40034000
+    resetValues: "0x18=0x90"
+
+uart1: Miscellaneous.RP2040_Stub @ sysbus 0x40038000
+    resetValues: "0x18=0x90"
+
+spi0: Miscellaneous.RP2040_Stub @ sysbus 0x4003C000
+
+spi1: Miscellaneous.RP2040_Stub @ sysbus 0x40040000
+
+i2c0: Miscellaneous.RP2040_Stub @ sysbus 0x40044000
+
+i2c1: Miscellaneous.RP2040_Stub @ sysbus 0x40048000
+
+adc: Miscellaneous.RP2040_Stub @ sysbus 0x4004C000
+
+pwm: Miscellaneous.RP2040_Stub @ sysbus 0x40050000
+
+timer: Miscellaneous.RP2040_Timer @ sysbus 0x40054000
+    watchdog: watchdog
+    0 -> nvic0@0 | nvic1@0
+    1 -> nvic0@1 | nvic1@1
+    2 -> nvic0@2 | nvic1@2
+    3 -> nvic0@3 | nvic1@3
+
+watchdog: Miscellaneous.RP2040_Watchdog @ sysbus 0x40058000
+    clocks: clocks
+    psm: psm
+    chipReset: vreg
+
+rtc: Miscellaneous.RP2040_Stub @ sysbus 0x4005C000
+
+rosc: Miscellaneous.RP2040_ROSC @ sysbus 0x40060000
+
+vreg: Miscellaneous.RP2040_VregAndChipReset @ sysbus 0x40064000
+
+tbman: Miscellaneous.RP2040_Stub @ sysbus 0x4006C000
+    resetValues: "0=5"
+    quiet: true
+
+ssi: MTD.RP2040_SSI @ sysbus 0x18000000
+    gpio: gpioQspi
+    flash: flash
+
+xipctrl: MTD.RP2040_XIPControl @ sysbus 0x14000000
+
+dma: Miscellaneous.RP2040_Stub @ sysbus 0x50000000
+
+// USB: its registers and memory are there, but the port is never connected to a host
+usbDpram: Memory.MappedMemory @ sysbus 0x50100000
+    size: 0x1000
+
+usb: Miscellaneous.RP2040_Stub @ sysbus 0x50110000
+
+pio0: Miscellaneous.RP2040_Stub @ sysbus 0x50200000
+    resetValues: "0x04=0x0F000F00,0x3C=4"
+
+pio1: Miscellaneous.RP2040_Stub @ sysbus 0x50300000
+    resetValues: "0x04=0x0F000F00,0x3C=4"
+
+sio: Miscellaneous.RP2040_SIO @ sysbus 0xD0000000
+    gpio: gpio
+    gpioQspi: gpioQspi
+    IRQ0 -> nvic0@15
+    IRQ1 -> nvic1@16
+
+// Not on the chip: takes the firmware's log out of RAM, like a debug probe
+rtt: Miscellaneous.RP2040_RTT @ sysbus
+    memory: sram
