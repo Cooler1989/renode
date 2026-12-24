@@ -36,18 +36,22 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `platforms/cpus/atsamd5x/OpenThermPeer.cs` | the other end of an OpenTherm bus: boiler or thermostat, at pin level |
 | `platforms/cpus/atsamd5x/SAMD5_SERCOM_USART.cs` | SERCOM as UART: four interrupt lines, receive, DMA requests |
 | `platforms/cpus/atsamd5x/SAMD5_WDT.cs`, `SAMD5_RSTC.cs` | watchdog, reset controller (`RCAUSE`) |
+| `platforms/cpus/atsamd5x/SAMD5_SERCOM_SPI.cs` | SERCOM as SPI master with one device: LCD, microSD, header |
+| `platforms/cpus/atsamd5x/ILI9341.cs` | the display; `sysbus.sercom7.lcd SaveScreenshot @file.png` |
 | `platforms/cpus/atsamd5x/SAMD5_Stub.cs` | register-file stub used for every block that is not modelled |
 | `platforms/cpus/atsamd5x/SAMD5_SerialWriteTap.cs` | debugging aid: shows SerialUSB output by hooking the firmware's write function |
 | `scripts/pydev/samd5-clocks.py` | makes clock/oscillator status registers report ready |
-| `scripts/pydev/samd5-sercom-sink.py` | SPI/I2C SERCOMs: transfers complete at once, data discarded |
+| `scripts/pydev/samd5-sercom-sink.py` | SERCOMs that are not modelled (I2C, SERCOM0): transfers complete at once, data discarded |
 | `scripts/single-node/wio_terminal.resc` | loads the board and an ELF, Serial1 in a UART window |
 | `scripts/single-node/wio_terminal_headless.resc` | same without windows, Serial1 goes to `$uartlog` |
+| `scripts/single-node/wio_terminal_sdcard.resc` | inserts a card image (`$sdimage`) into the microSD slot |
 | `scripts/single-node/wio_terminal_cpp.resc` | C++ firmware with the SerialUSB tap |
 | `tests/peripherals/SAMD5_*.robot` | peripheral tests, no firmware needed (listed in `tests/tests.yaml`) |
 | `tests/platforms/wio_terminal_rust*.robot` | `rust_ot_wio` tests (need the built ELFs), one file per topic so they run in parallel; shared keywords in `tests/platforms/wio_terminal_common/` |
 | `tests/platforms/wio_terminal.robot` | smoke test: waits for a line on Serial1 (needs your ELF) |
 | `tools/wio_terminal/build_rust_firmware.sh` | builds the `rust_ot_wio` variants into `output/wio_terminal/<variant>.elf` |
 | `tools/wio_terminal/build_cpp_firmware.sh` | builds the C++ firmware's committed HEAD into `output/wio_terminal/cpp_<env>.elf` |
+| `tools/wio_terminal/make_sd_image.sh` | creates an empty card image with a FAT16 partition |
 | `tools/wio_terminal/run_tests.sh` | runs the regression set |
 | `tools/export-patches.sh` | exports the local commits as `git am` patches |
 
@@ -71,7 +75,7 @@ export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH   # .NET 10 SDK, insta
 ./renode --disable-xwt --console --plain -e '$bin=@/abs/app.elf; $vtor=0x0; $uartlog=@/tmp/uart.log; i @scripts/single-node/wio_terminal_headless.resc; start'
 
 # Firmware images for the tests
-tools/wio_terminal/build_rust_firmware.sh [sim|sim_polling|hw|hw_mfrq|proxy_sim|proxy|proxy_mfrq ...]
+tools/wio_terminal/build_rust_firmware.sh [sim|sim_polling|sim_sdcard|hw|hw_mfrq|proxy_sim|proxy|proxy_mfrq ...]
 tools/wio_terminal/build_cpp_firmware.sh     # default env: wio_jtag_debug
 
 # Tests
@@ -89,7 +93,7 @@ listed in `platforms/boards/wio_terminal.md`. `renode-test` needs the Python pac
 
 Modelled: Cortex-M4F core, SysTick, 512 KiB flash through NVMCTRL (page/quadword writes,
 block erase, region locks), PORT with pin configuration and peripheral muxing, EIC, EVSYS, TC0-7, DMAC, WDT, RSTC, the user
-LED, three top buttons and the 5-way switch, SERCOM UARTs.
+LED, three top buttons and the 5-way switch, SERCOM UARTs and SPI masters, the ILI9341 display, the microSD card.
 
 **Not modelled** — this decides what firmware is worth running here. Unmodelled on-chip blocks
 are `SAMD5_Stub` register files: accesses succeed, ready/sync bits look ready, the first access
@@ -102,8 +106,7 @@ interrupt.
   Firmware must log on **Serial1 / SERCOM2 UART** (for `rust_ot_wio`, the `log-uart` sink
   rather than RTT or semihosting).
 - ADC: conversions are always ready and read 0.
-- LCD, accelerometer, microSD, the RTL8720D Wi-Fi coprocessor: bus transfers succeed but
-  return zeros. No QSPI flash is attached.
+- Accelerometer, the RTL8720D Wi-Fi coprocessor: bus transfers succeed but return zeros. No QSPI flash is attached.
 - In NVMCTRL: SmartEEPROM, user/aux pages, bank swap, security bit, ECC.
 
 Practical uses: NVS / flash-layout logic (`rust_ot_wio` `nvs-samd`, the C++ `nvs_samd51`),
@@ -112,7 +115,7 @@ boot and clock bring-up, button-driven logic, and firmware built with a simulate
 
 ## Status
 
-Milestones M0 (harness), M1 (PORT), M3 (SERCOM USART), M4 (WDT, RSTC), M5 (EIC), M8 (TC), M9 (DMAC), M10 (EVSYS) and
+Milestones M0 (harness), M1 (PORT), M3 (SERCOM USART), M4 (WDT, RSTC), M5 (EIC), M6 (LCD), M7 (microSD), M8 (TC), M9 (DMAC), M10 (EVSYS) and
 M11 (OpenTherm bus, Rust firmware) of the plan are done. M2 (stubs) is in, with these
 parts still open:
 

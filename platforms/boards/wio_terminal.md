@@ -14,8 +14,11 @@ Runs an Arduino (Seeed SAMD core) or Embassy ELF for the Wio Terminal (ATSAMD51P
 | `platforms/boards/wio_terminal_ot_boiler.repl`, `wio_terminal_ot_proxy.repl` | Board with an emulated boiler, or boiler and thermostat |
 | `platforms/cpus/atsamd5x/SAMD5_SERCOM_USART.cs` | SERCOM as UART (Serial1, Serial2) |
 | `platforms/cpus/atsamd5x/SAMD5_WDT.cs`, `SAMD5_RSTC.cs` | Watchdog, reset controller |
+| `platforms/cpus/atsamd5x/SAMD5_SERCOM_SPI.cs` | SERCOM as SPI master (LCD, microSD, header) |
+| `platforms/cpus/atsamd5x/ILI9341.cs` | Display |
+| `scripts/single-node/wio_terminal_sdcard.resc` | Inserts a card image into the microSD slot |
 | `scripts/pydev/samd5-clocks.py` | Makes clock/oscillator status registers report ready, so clock init does not spin |
-| `scripts/pydev/samd5-sercom-sink.py` | SPI/I2C SERCOMs: transfers complete at once, data is discarded |
+| `scripts/pydev/samd5-sercom-sink.py` | I2C SERCOMs and SERCOM0: transfers complete at once, data is discarded |
 | `scripts/single-node/wio_terminal.resc` | Loads the board and your ELF |
 | `tests/platforms/wio_terminal.robot` | Smoke test: waits for a line on Serial1 |
 | `tests/peripherals/SAMD5_NVMCTRL.robot` | Flash controller tests (listed in `tests/tests.yaml`) |
@@ -133,6 +136,30 @@ This checks the protocol and the timer/DMA logic. Edge slew, noise and the analo
 RX/TX DMA requests. Characters are sent at once whatever the baud rate. Received ones are queued without a limit, because
 senders in Renode do not keep the baud rate; `receiveBufferSize: 2` gives the hardware's depth with `BUFOVF`.
 
+## Display and SPI
+
+`SAMD5_SERCOM_SPI` is an SPI master with one device; the chip select is the PORT pin wired to its GPIO input 0. It
+supports the 32-bit extension with the `LENGTH` counter, which atsamd-hal uses.
+
+The ILI9341 shows the picture as the user sees it (320x240). `showAnalyzer sysbus.sercom7.lcd` opens a window; without one:
+
+- `sysbus.sercom7.lcd SaveScreenshot @/tmp/lcd.png`
+- `sysbus.sercom7.lcd GetPixel 10 20` (RGB565), `LitPixels`, `PixelsWritten`, `IsOn`; `sysbus.gpioC.lcd_backlight State`
+
+Reading from the display, 18-bit pixels and scrolling are not modelled.
+
+## microSD card
+
+The slot is empty by default. After the script that creates the machine:
+
+```
+$sdimage=@/abs/path/card.img
+i @scripts/single-node/wio_terminal_sdcard.resc
+```
+
+`tools/wio_terminal/make_sd_image.sh card.img` creates an empty 64 MiB card. The firmware writes to the file; after `Clear` or
+`quit` look at it with `mdir -i card.img@@1M ::` and `mtype -i card.img@@1M ::BOILER0.LOG`.
+
 ## Watchdog and reset cause
 
 `SAMD5_WDT` runs from the 1.024 kHz clock, with early warning and window mode. It is off after every reset: the NVM User Row
@@ -169,7 +196,7 @@ It starts erased (`0xFF`) and keeps its contents across `machine Reset`; the con
 `~/projects/rusty_boiler/rust_ot_wio` (override with `RUST_OT_WIO`) and copies
 each ELF to `output/wio_terminal/<variant>.elf`. Variants: `sim`
 (`boiler_controller --features boiler-simulation,log-uart`), `sim_polling` (+
-`buttons-polling`), `hw` (`log-uart`, real OpenTherm bus), `proxy_sim`, `proxy`, and
+`buttons-polling`), `sim_sdcard` (+ `log-sdcard`), `hw` (`log-uart`, real OpenTherm bus), `proxy_sim`, `proxy`, and
 `hw_mfrq`, `proxy_mfrq` (the same with the timer/DMA OpenTherm driver, `ot-mfrq`).
 
 ```
@@ -196,7 +223,7 @@ The test is not listed in `tests/tests.yaml` because it needs your ELF. The flas
 - USB: `Serial` is silent and `while (!Serial)` hangs.
 - ADC: `analogRead()` waits forever.
 - TCC/RTC: they do not count. `analogWrite()` on a TCC pin does nothing.
-- LCD, accelerometer, microSD, QSPI flash, RTL8720D Wi-Fi/BLE: the SPI/I2C transfers succeed but reads return 0 and nothing is displayed.
+- Accelerometer, QSPI flash, RTL8720D Wi-Fi/BLE: transfers succeed but reads return 0.
 
 ## If it hangs at boot
 

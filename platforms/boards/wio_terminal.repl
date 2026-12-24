@@ -59,9 +59,16 @@ gpioA: GPIOPort.SAMD5_PORT @ sysbus 0x41008000
     preinit:
         include @platforms/cpus/atsamd5x/SAMD5_PORT.cs
 
+// PB21: LCD chip select
 gpioB: GPIOPort.SAMD5_PORT @ sysbus 0x41008080
+    21 -> sercom7@0
 
+// PC05: LCD backlight, PC06: LCD D/C, PC07: LCD reset, PC19: microSD chip select
 gpioC: GPIOPort.SAMD5_PORT @ sysbus 0x41008100
+    5 -> lcd_backlight@0
+    6 -> lcd@0
+    7 -> lcd@1
+    19 -> sercom6@0
 
 gpioD: GPIOPort.SAMD5_PORT @ sysbus 0x41008180
 
@@ -152,23 +159,29 @@ sercom4: Python.PythonPeripheral @ sysbus 0x43000000
     initable: true
     filename: "scripts/pydev/samd5-sercom-sink.py"
 
-// SPI, 40-pin header
-sercom5: Python.PythonPeripheral @ sysbus 0x43000400
-    size: 0x100
-    initable: true
-    filename: "scripts/pydev/samd5-sercom-sink.py"
+// SPI, 40-pin header: nothing connected
+sercom5: SPI.SAMD5_SERCOM_SPI @ sysbus 0x43000400
+    [0-3] -> nvic@[66-69]
+    [4-5] -> dmac@[14-15]
+    preinit:
+        include @platforms/cpus/atsamd5x/SAMD5_SERCOM_SPI.cs
 
-// SPI2, microSD
-sercom6: Python.PythonPeripheral @ sysbus 0x43000800
-    size: 0x100
-    initable: true
-    filename: "scripts/pydev/samd5-sercom-sink.py"
+// SPI2, microSD: no card, see wio_terminal_sdcard.resc
+sercom6: SPI.SAMD5_SERCOM_SPI @ sysbus 0x43000800
+    hideDeselection: true
+    [0-3] -> nvic@[70-73]
+    [4-5] -> dmac@[16-17]
 
 // SPI3, ILI9341 LCD
-sercom7: Python.PythonPeripheral @ sysbus 0x43000C00
-    size: 0x100
-    initable: true
-    filename: "scripts/pydev/samd5-sercom-sink.py"
+sercom7: SPI.SAMD5_SERCOM_SPI @ sysbus 0x43000C00
+    [0-3] -> nvic@[74-77]
+    [4-5] -> dmac@[18-19]
+
+lcd: Video.ILI9341 @ sercom7
+    preinit:
+        include @platforms/cpus/atsamd5x/ILI9341.cs
+
+lcd_backlight: Miscellaneous.LED @ gpioC 5
 
 // ---- Blocks that are not modelled: register-file stubs, see SAMD5_Stub.cs ----
 

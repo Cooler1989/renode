@@ -1,0 +1,9 @@
+:name: Seeed Wio Terminal, microSD card
+:description: Inserts a card image into the microSD slot. Include it after a script that created the machine. Set $sdimage before including.
+
+# Image: tools/wio_terminal/make_sd_image.sh. Writes go to the file.
+$sdsize?=0x4000000
+
+machine SdCardFromFile $sdimage sysbus.sercom6 $sdsize true "sdcard"
+# SD_DET (PD21) is low while a card is in the slot
+sysbus.gpioD OnGPIO 21 false

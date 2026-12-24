@@ -19,7 +19,7 @@ namespace Antmicro.Renode.Peripherals.UART
     // receiveBufferSize to 2 to test overflow handling.
     //
     // Not modelled: 9-bit characters, synchronous mode, hardware handshaking, break and start-of-frame detection,
-    // auto-baud, LIN, ISO 7816 (their register bits are stored only), PAC write protection.
+    // auto-baud, LIN, ISO 7816, the LENGTH counter (their register bits are stored only), PAC write protection.
     public class SAMD5_SERCOM_USART : UARTBase, IBytePeripheral, IWordPeripheral, IDoubleWordPeripheral, IKnownSize, INumberedGPIOOutput
     {
         public SAMD5_SERCOM_USART(IMachine machine, int receiveBufferSize = 0) : base(machine)

@@ -20,6 +20,7 @@ sim|bin|boiler_controller|boiler-simulation,log-uart
 sim_polling|bin|boiler_controller|boiler-simulation,log-uart,buttons-polling
 hw|bin|boiler_controller|log-uart
 hw_mfrq|bin|boiler_controller|log-uart,ot-mfrq
+sim_sdcard|bin|boiler_controller|boiler-simulation,log-uart,log-sdcard
 proxy_sim|bin|ot_proxy|boiler-simulation,thermostat-simulation,log-uart
 proxy|bin|ot_proxy|log-uart
 proxy_mfrq|bin|ot_proxy|log-uart,ot-mfrq
