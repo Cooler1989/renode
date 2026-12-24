@@ -10,6 +10,7 @@ cpu0: CPU.CortexM @ sysbus
 nvic: IRQControllers.NVIC @ sysbus 0xE000E000
     -> cpu0@0
     systickFrequency: 120000000
+    SystemResetRequest -> rstc@0
     // SAM D5x implements 3 priority bits (__NVIC_PRIO_BITS = 3)
     priorityMask: 0xE0
 
@@ -34,9 +35,21 @@ sram0: Memory.MappedMemory @ sysbus 0x20000000
 dwt: Miscellaneous.DWT @ sysbus 0xE0001000
     frequency: 120000000
 
-// MCLK, RSTC, OSCCTRL, OSC32KCTRL, SUPC and GCLK
-clocks: Python.PythonPeripheral @ sysbus 0x40000800
-    size: 0x1800
+// MCLK (stub): INTFLAG.CKRDY = 1
+mclk: Miscellaneous.SAMD5_Stub @ sysbus 0x40000800
+    size: 0x400
+    fixedValues: "0x03=0x01"
+    preinit:
+        include @platforms/cpus/atsamd5x/SAMD5_Stub.cs
+
+// RSTC: RCAUSE follows the reset reason
+rstc: Miscellaneous.SAMD5_RSTC @ sysbus 0x40000C00
+    preinit:
+        include @platforms/cpus/atsamd5x/SAMD5_RSTC.cs
+
+// OSCCTRL, OSC32KCTRL, SUPC and GCLK
+clocks: Python.PythonPeripheral @ sysbus 0x40001000
+    size: 0x1000
     initable: true
     filename: "scripts/pydev/samd5-clocks.py"
 
@@ -116,12 +129,16 @@ sercom0: Python.PythonPeripheral @ sysbus 0x40003000
     filename: "scripts/pydev/samd5-sercom-sink.py"
 
 // Serial2, RTL8720D UART
-sercom1: UART.SAMD5_UART @ sysbus 0x40003400
-    -> nvic@50
+sercom1: UART.SAMD5_SERCOM_USART @ sysbus 0x40003400
+    [0-3] -> nvic@[50-53]
+    [4-5] -> dmac@[6-7]
+    preinit:
+        include @platforms/cpus/atsamd5x/SAMD5_SERCOM_USART.cs
 
 // Serial1, UART on the 40-pin header (BCM14/BCM15)
-sercom2: UART.SAMD5_UART @ sysbus 0x41012000
-    -> nvic@54
+sercom2: UART.SAMD5_SERCOM_USART @ sysbus 0x41012000
+    [0-3] -> nvic@[54-57]
+    [4-5] -> dmac@[8-9]
 
 // Wire, Grove I2C
 sercom3: Python.PythonPeripheral @ sysbus 0x41014000
@@ -163,16 +180,17 @@ nvmCalibration: Memory.ArrayMemory @ sysbus 0x00800000
 // PAC (stub)
 pac: Miscellaneous.SAMD5_Stub @ sysbus 0x40000000
     size: 0x400
-    preinit:
-        include @platforms/cpus/atsamd5x/SAMD5_Stub.cs
 
 // PM (stub)
 pm: Miscellaneous.SAMD5_Stub @ sysbus 0x40000400
     size: 0x400
 
-// WDT (stub): never fires
-wdt: Miscellaneous.SAMD5_Stub @ sysbus 0x40002000
-    size: 0x400
+// WDT: off after reset
+wdt: Timers.SAMD5_WDT @ sysbus 0x40002000
+    IRQ -> nvic@10
+    ResetRequest -> rstc@1
+    preinit:
+        include @platforms/cpus/atsamd5x/SAMD5_WDT.cs
 
 // RTC (stub)
 rtc: Miscellaneous.SAMD5_Stub @ sysbus 0x40002400

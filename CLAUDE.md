@@ -34,9 +34,11 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `platforms/cpus/atsamd5x/SAMD5_TC.cs` | timer/counter TC0-7: counting, compare, waveform output, capture |
 | `platforms/cpus/atsamd5x/SAMD5_DMAC.cs`, `SAMD5_EVSYS.cs` | DMA controller, event system |
 | `platforms/cpus/atsamd5x/OpenThermPeer.cs` | the other end of an OpenTherm bus: boiler or thermostat, at pin level |
+| `platforms/cpus/atsamd5x/SAMD5_SERCOM_USART.cs` | SERCOM as UART: four interrupt lines, receive, DMA requests |
+| `platforms/cpus/atsamd5x/SAMD5_WDT.cs`, `SAMD5_RSTC.cs` | watchdog, reset controller (`RCAUSE`) |
 | `platforms/cpus/atsamd5x/SAMD5_Stub.cs` | register-file stub used for every block that is not modelled |
 | `platforms/cpus/atsamd5x/SAMD5_SerialWriteTap.cs` | debugging aid: shows SerialUSB output by hooking the firmware's write function |
-| `scripts/pydev/samd5-clocks.py` | makes clock/oscillator status registers report ready; `RCAUSE` = power-on reset |
+| `scripts/pydev/samd5-clocks.py` | makes clock/oscillator status registers report ready |
 | `scripts/pydev/samd5-sercom-sink.py` | SPI/I2C SERCOMs: transfers complete at once, data discarded |
 | `scripts/single-node/wio_terminal.resc` | loads the board and an ELF, Serial1 in a UART window |
 | `scripts/single-node/wio_terminal_headless.resc` | same without windows, Serial1 goes to `$uartlog` |
@@ -86,7 +88,7 @@ listed in `platforms/boards/wio_terminal.md`. `renode-test` needs the Python pac
 ## What the model can and cannot do
 
 Modelled: Cortex-M4F core, SysTick, 512 KiB flash through NVMCTRL (page/quadword writes,
-block erase, region locks), PORT with pin configuration and peripheral muxing, EIC, EVSYS, TC0-7, DMAC, the user
+block erase, region locks), PORT with pin configuration and peripheral muxing, EIC, EVSYS, TC0-7, DMAC, WDT, RSTC, the user
 LED, three top buttons and the 5-way switch, SERCOM UARTs.
 
 **Not modelled** — this decides what firmware is worth running here. Unmodelled on-chip blocks
@@ -96,7 +98,6 @@ interrupt.
 
 - TCC and RTC timers. (The OpenTherm bus drivers of `rust_ot_wio` do run: TC, DMAC, EIC and EVSYS
   are modelled. Use the `wio_terminal_ot_*.repl` boards to give them a bus partner.)
-- WDT never fires.
 - USB. The bus never attaches, so USB serial output is silent and `while (!Serial)` hangs.
   Firmware must log on **Serial1 / SERCOM2 UART** (for `rust_ot_wio`, the `log-uart` sink
   rather than RTT or semihosting).
@@ -111,7 +112,7 @@ boot and clock bring-up, button-driven logic, and firmware built with a simulate
 
 ## Status
 
-Milestones M0 (harness), M1 (PORT), M5 (EIC), M8 (TC), M9 (DMAC), M10 (EVSYS) and
+Milestones M0 (harness), M1 (PORT), M3 (SERCOM USART), M4 (WDT, RSTC), M5 (EIC), M8 (TC), M9 (DMAC), M10 (EVSYS) and
 M11 (OpenTherm bus, Rust firmware) of the plan are done. M2 (stubs) is in, with these
 parts still open:
 

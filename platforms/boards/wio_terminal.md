@@ -12,6 +12,8 @@ Runs an Arduino (Seeed SAMD core) or Embassy ELF for the Wio Terminal (ATSAMD51P
 | `platforms/cpus/atsamd5x/SAMD5_DMAC.cs`, `SAMD5_EVSYS.cs` | DMA controller, event system |
 | `platforms/cpus/atsamd5x/OpenThermPeer.cs` | OpenTherm boiler or thermostat at pin level |
 | `platforms/boards/wio_terminal_ot_boiler.repl`, `wio_terminal_ot_proxy.repl` | Board with an emulated boiler, or boiler and thermostat |
+| `platforms/cpus/atsamd5x/SAMD5_SERCOM_USART.cs` | SERCOM as UART (Serial1, Serial2) |
+| `platforms/cpus/atsamd5x/SAMD5_WDT.cs`, `SAMD5_RSTC.cs` | Watchdog, reset controller |
 | `scripts/pydev/samd5-clocks.py` | Makes clock/oscillator status registers report ready, so clock init does not spin |
 | `scripts/pydev/samd5-sercom-sink.py` | SPI/I2C SERCOMs: transfers complete at once, data is discarded |
 | `scripts/single-node/wio_terminal.resc` | Loads the board and your ELF |
@@ -124,6 +126,21 @@ start
 - `InputIdleHigh` and `OutputIdleHigh` set the pin levels of an idle bus, for other adapters.
 
 This checks the protocol and the timer/DMA logic. Edge slew, noise and the analog side of the adapter are not modelled.
+
+## SERCOM USART
+
+`SAMD5_SERCOM_USART` serves `sercom1` and `sercom2` with their four interrupt lines (DRE, TXC, RXC, other) and the
+RX/TX DMA requests. Characters are sent at once whatever the baud rate. Received ones are queued without a limit, because
+senders in Renode do not keep the baud rate; `receiveBufferSize: 2` gives the hardware's depth with `BUFOVF`.
+
+## Watchdog and reset cause
+
+`SAMD5_WDT` runs from the 1.024 kHz clock, with early warning and window mode. It is off after every reset: the NVM User Row
+that could turn it on is not modelled. `RSTC.RCAUSE` is `POR` at first, then `WDT` or `SYST` after those resets and `EXT`
+after `machine Reset`. SRAM and flash keep their contents over a reset, so crash records in RAM survive as on the board.
+
+To see the firmware handle a watchdog reset, start the watchdog behind its back:
+`sysbus WriteByte 0x40002001 0; sysbus WriteByte 0x40002000 2`.
 
 ## Flash
 

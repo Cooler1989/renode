@@ -296,7 +296,9 @@
 - tests/peripherals/SAMD5_EIC.robot
 - tests/peripherals/SAMD5_EVSYS.robot
 - tests/peripherals/SAMD5_PORT.robot
+- tests/peripherals/SAMD5_SERCOM_USART.robot
 - tests/peripherals/SAMD5_TC.robot
+- tests/peripherals/SAMD5_WDT.robot
 - tests/tools/renode-test.robot
 
 - signal_handling:
