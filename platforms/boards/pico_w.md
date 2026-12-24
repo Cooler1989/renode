@@ -39,6 +39,18 @@ tools/pico_w/make_flash.py -o /tmp/pico.bin output/pico_w/egs-boot.elf output/pi
 tools/pico_w/run.sh --flash /tmp/pico.bin output/pico_w/egs-probe.elf
 ```
 
+**Wi-Fi:** the chip knows the networks that are added in the monitor. The probe needs one of them in its settings:
+
+```bash
+output/pico_w/egs-make-settings -o /tmp/settings.bin --name sim-1 --ssid lab --password secret123
+tools/pico_w/make_flash.py -o /tmp/pico.bin output/pico_w/egs-boot.elf output/pico_w/egs-probe.elf /tmp/settings.bin@0x1FF000
+tools/pico_w/run.sh --flash /tmp/pico.bin -e 'wifi AddAccessPoint "lab" "secret123"' output/pico_w/egs-probe.elf
+```
+
+It joins, and its Ethernet frames go to whatever `wifi` is connected to in Renode; by itself that is nothing. `wifi CaptureTo @file.pcap`
+records them for Wireshark. `wifi InRange false` takes all networks away, `wifi Hung true` stops the chip's firmware, `wifi Rssi -80` sets
+the signal strength, `wifi MAC "02:e6:05:00:00:01"` the address (before the start). `led State` is the LED.
+
 **A target on the SWD pins:** `run.sh --board dummy_target`. It has memory and the identification registers of a SAMD51P19A, but no
 processor. `sysbus.swd InjectWait 3` and `sysbus.swd InjectFault 1` make it answer the next accesses with WAIT or a bus error; `Accepted`,
 `Waits`, `Faults`, `ProtocolErrors` and `LineResets` count.
@@ -73,6 +85,7 @@ The server listens on 127.0.0.1 only (`machine StartLocalGdbServer`); Renode's o
 | `platforms/cpus/rp2040/RP2040_UART.cs` | UARTs with real character times |
 | `platforms/cpus/rp2040/RP2040_PIO.cs` | both PIO blocks: runs the real programs, instruction by instruction |
 | `platforms/cpus/rp2040/RP2040_DMA.cs` | DMA controller |
+| `platforms/cpus/rp2040/CYW43439.cs` | the Wi-Fi chip, as its driver sees it: bus, firmware commands, joining, Ethernet frames, LED |
 | `platforms/cpus/rp2040/RP2040_SWDPort.cs` | SWD debug port and memory access port on GP2, GP3, GP6, and a target without a processor |
 | `platforms/cpus/rp2040/RP2040_ShiftTester.cs` | for tests: the other end of a serial line |
 | `platforms/cpus/rp2040/RP2040_RTT.cs` | reads the RTT log, as a debug probe does |
@@ -109,6 +122,9 @@ The models were written for this board from the RP2040 datasheet, the SVD and `e
 - A block that is held in reset or has no clock can still be used.
 - USB: the port is never connected. Its registers only store values.
 - UART: the bits of received characters show on the pin when a core reads it, but cause no pin interrupts. The TX pin does not move.
+- Wi-Fi: no radio, no encryption; Broadcom's firmware is loaded but not run. The model gives the events and answers that the Rust driver
+  `cyw43` 0.7.0 expects; other drivers were not tried. How long joining takes is made up. No Bluetooth, no access point mode, and scans
+  find nothing.
 - PIO and DMA take no time: a state machine runs until it has to wait. What a program puts on the pins is right in every step and in its
   order, but not in its speed: SWCLK has no frequency here. A program that never waits is slowed down to its real speed.
 - Only stored, not modelled: SPI, I2C, ADC, PWM, RTC. Each first access to a register is logged as

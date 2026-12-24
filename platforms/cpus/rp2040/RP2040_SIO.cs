@@ -226,13 +226,15 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         private void UpdateInterrupts()
         {
-            IRQ0.Set(cores[0].Interrupt);
-            IRQ1.Set(cores[1].Interrupt);
+            SetLine(IRQ0, ref line0, cores[0].Interrupt);
+            SetLine(IRQ1, ref line1, cores[1].Interrupt);
         }
 
         // Accesses from the monitor count as core 0
         private int Current => machine.SystemBus.TryGetCurrentCPU(out var cpu) ? (machine.SystemBus.GetCPUSlot(cpu) == 1 ? 1 : 0) : 0;
 
+        private bool line0;
+        private bool line1;
         private uint locks;
 
         private readonly uint[] outputs = new uint[2];

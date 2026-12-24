@@ -1,2 +1,10 @@
-// Raspberry Pi Pico W: RP2040, 2 MB flash and the CYW43439 for Wi-Fi. See pico_w.md.
+// Raspberry Pi Pico W: RP2040, 2 MB flash and the CYW43439 for Wi-Fi, which also has the LED. See pico_w.md.
 using "platforms/cpus/rp2040.repl"
+
+wifi: Network.CYW43439 @ sysbus
+    gpio: gpio
+    LED -> led@0
+    preinit:
+        include @platforms/cpus/rp2040/CYW43439.cs
+
+led: Miscellaneous.LED @ sysbus

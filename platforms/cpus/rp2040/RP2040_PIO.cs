@@ -869,13 +869,15 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         private void UpdateInterrupts()
         {
-            IRQ0.Set(InterruptStatus(0) != 0);
-            IRQ1.Set(InterruptStatus(1) != 0);
+            SetLine(IRQ0, ref line0, InterruptStatus(0) != 0);
+            SetLine(IRQ1, ref line1, InterruptStatus(1) != 0);
         }
 
         // Of the state machine that ran last, in 1/256 of a system clock
         private ulong Now { get; set; }
 
+        private bool line0;
+        private bool line1;
         private uint flags;
         private uint stalls;
         private uint syncBypass;

@@ -343,10 +343,12 @@ namespace Antmicro.Renode.Peripherals.DMA
 
         private void UpdateInterrupts()
         {
-            IRQ0.Set(((raw & enabled[0]) | forced[0]) != 0);
-            IRQ1.Set(((raw & enabled[1]) | forced[1]) != 0);
+            SetLine(IRQ0, ref line0, ((raw & enabled[0]) | forced[0]) != 0);
+            SetLine(IRQ1, ref line1, ((raw & enabled[1]) | forced[1]) != 0);
         }
 
+        private bool line0;
+        private bool line1;
         private uint raw;
         private uint busy;
         private bool servicing;

@@ -38,6 +38,7 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             }
             dormantWake = new uint[2 * interruptRegisters];
             Connections = Enumerable.Range(0, numberOfPins).ToDictionary(x => x, x => (IGPIO)new GPIO());
+            receivers = Connections.OrderBy(x => x.Key).Select(x => x.Value.Endpoints).ToArray();
             IRQ0 = new GPIO();
             IRQ1 = new GPIO();
             Reset();
@@ -327,11 +328,24 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                 inputEnable |= (pads[pin] & 0x40) != 0 ? bit : 0;
                 outputDisable |= (pads[pin] & 0x80) != 0 ? bit : 0;
             }
+            ListFunctions();
         }
 
         private uint ToInputs(uint levels)
         {
             return ((((levels & inputEnable) ^ inputInvert) & ~inputLow) | inputHigh) & allPins;
+        }
+
+        private void ListFunctions()
+        {
+            usedFunctions = 0;
+            for(var function = 0; function < SelectableFunctions; function++)
+            {
+                if(functionPins[function] != 0)
+                {
+                    functionList[usedFunctions++] = function;
+                }
+            }
         }
 
         private static void AddOverride(uint kind, uint bit, ref uint invert, ref uint low, ref uint high)
@@ -375,8 +389,9 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
         {
             uint output = 0;
             uint enable = 0;
-            for(var function = 0; function < SelectableFunctions; function++)
+            for(var i = 0; i < usedFunctions; i++)
             {
+                var function = functionList[i];
                 output |= outputs[function] & functionPins[function];
                 enable |= enables[function] & functionPins[function];
             }
@@ -410,10 +425,14 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                 UpdateInterrupts();
             }
             Changed?.Invoke(changed);
+            // Renode's signal lines are slow, and there are millions of changes: only for pins that have something connected
             for(var rest = changed; rest != 0; rest &= rest - 1)
             {
                 var pin = System.Numerics.BitOperations.TrailingZeroCount(rest);
-                Connections[pin].Set((levels & (1u << pin)) != 0);
+                if(receivers[pin].Count > 0)
+                {
+                    Connections[pin].Set((levels & (1u << pin)) != 0);
+                }
             }
         }
 
@@ -487,6 +506,10 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
         private readonly int interruptRegisters;
         private readonly uint[] controls;
         private readonly uint[] pads;
+        private int usedFunctions;
+
+        private readonly int[] functionList = new int[SelectableFunctions];
+        private readonly IList<GPIOEndpoint>[] receivers;
         private readonly uint[] functionPins = new uint[32];
         private readonly uint[] outputs = new uint[32];
         private readonly uint[] enables = new uint[32];

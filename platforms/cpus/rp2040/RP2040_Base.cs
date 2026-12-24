@@ -98,6 +98,16 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
         }
 
+        // Renode's signal lines take a lock even if nothing changes. These are updated after every access.
+        protected static void SetLine(GPIO line, ref bool state, bool value)
+        {
+            if(state != value)
+            {
+                state = value;
+                line.Set(value);
+            }
+        }
+
         protected readonly IMachine machine;
 
         private readonly HashSet<long> reported = new HashSet<long>();

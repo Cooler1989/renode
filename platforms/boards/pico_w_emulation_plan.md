@@ -3,7 +3,7 @@
 **Goal:** develop and test the egs-probe firmware without hardware. The hub tests use the same board.
 Each milestone ends with its own robot test, the full regression set and one commit. The release files run unchanged.
 
-**Status 2026-12-24:** M0 to M6 done. Requirements seen from outside, and what the firmware uses of each block, are in the firmware repo:
+**Status 2026-12-24:** M0 to M7a done. Requirements seen from outside, and what the firmware uses of each block, are in the firmware repo:
 `~/projects/embedded_gdb_server/docs/plan/08-renode-requirements.md` (called "08" here).
 
 ## Rules for every step
@@ -26,6 +26,7 @@ Each milestone ends with its own robot test, the full regression set and one com
 
 - **PIO speed, measured in M5:** 2.7 million instructions per second of this PC's time, with moving pins and DMA. The Wi-Fi chip's
   firmware (3.7 million) takes 1.3 s. Virtual time stands still meanwhile, so no time limit of the driver is touched. No shortcut needed.
+  With the Wi-Fi chip's model and the driver, switching the chip on takes 1.5 to 4 s of real time.
 
 ## Choices
 - **Renode, not RP2040Sharp.** I found no USB access from outside, GDB on core 0 only, flash writes by hooks, and a BUSL licence. The SAMD51 target is already here.
