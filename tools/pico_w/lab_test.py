@@ -67,13 +67,13 @@ class Network:
              "--no-ping", "--dhcp-range=10.3.0.100,10.3.0.150,2m", "--dhcp-authoritative", f"--dhcp-leasefile={self.leases}", "--log-dhcp"],
             stdout=open(f"{LAB}/dnsmasq.log", "w"), stderr=subprocess.STDOUT)
 
-    def address(self, name):
-        """From the DHCP server's list: the probe's name, as it told the server"""
+    def lease(self, name):
+        """From the DHCP server's list: when it ends, and the address. By the probe's name, as it told the server"""
         try:
             for line in open(self.leases):
-                _, _, address, host, _ = line.split()
+                end, _, address, host, _ = line.split()
                 if host == name:
-                    return address
+                    return end, address
         except (OSError, ValueError):
             pass
         return None
@@ -93,6 +93,9 @@ class Probe:
         run("python3", f"{TOOLS}/make_flash.py", "-o", self.flash, f"{BUILD}/egs-boot.elf", firmware, "/tmp/settings.bin@0x1FF000")
         self.control = f"/tmp/{self.name}.sock"
         self.extra = extra
+        # Of the last probe with this name. Whoever asks that address before this probe has joined fills the queue of its
+        # Wi-Fi driver with packets that all arrive at once, and the DHCP server's answer is lost.
+        self.old_lease = network.lease(self.name)
         self.start()
 
     def start(self):
@@ -107,7 +110,12 @@ class Probe:
         Probe.running.append(self)
 
     def join(self, timeout=20):
-        self.address = until(f"lease for {self.name}", lambda: self.network.address(self.name), timeout)
+        def new():
+            lease = self.network.lease(self.name)
+            return lease if lease != self.old_lease else None
+
+        self.old_lease = until(f"lease for {self.name}", new, timeout)
+        self.address = self.old_lease[1]
         until(f"answer of {self.name}", self.discover, 5)
         return self.address
 
