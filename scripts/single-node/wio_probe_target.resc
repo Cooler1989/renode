@@ -1,0 +1,11 @@
+:name: Target for the egs probe: another Wio Terminal
+:description: Creates a Wio Terminal beside a probe that was started with the board wio_probe_target.repl, and connects its SWD. Include it after wio_probe.resc.
+
+mach create "target"
+machine LoadPlatformDescription @platforms/boards/wio_terminal.repl
+
+mach set $name
+sysbus.target Connect "target"
+
+# One machine after the other: the target stands still while the probe looks into it
+emulation SetGlobalSerialExecution true

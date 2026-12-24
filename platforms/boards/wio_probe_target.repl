@@ -1,0 +1,15 @@
+// The Wio Terminal as an egs probe with another Wio Terminal to debug on its header: PB03 SWCLK, PB02 SWDIO, PB01 nRESET. The other one
+// is a machine of its own, "target", which scripts/single-node/wio_probe_target.resc creates and connects.
+using "platforms/boards/wio_probe.repl"
+
+target: Miscellaneous.RP2040_SWDMachineTarget @ sysbus
+    preinit:
+        include @platforms/cpus/rp2040/RP2040_SWDPort.cs
+        include @platforms/cpus/rp2040/RP2040_SWDMachineTarget.cs
+
+swd: Miscellaneous.RP2040_SWDPort @ sysbus
+    gpio: gpioB
+    target: target
+    clockPin: 3
+    dataPin: 2
+    resetPin: 1
