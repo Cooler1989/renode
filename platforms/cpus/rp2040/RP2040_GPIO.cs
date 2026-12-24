@@ -89,6 +89,13 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             Evaluate();
         }
 
+        // A pull-up on the board: works like the chip's own, and is always there
+        public void SetPullFromOutside(int pin)
+        {
+            pullUpOutside |= 1u << pin;
+            Evaluate();
+        }
+
         // For the monitor
         public void Release(int pin)
         {
@@ -377,8 +384,9 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             enable = (((enable ^ enableInvert) & ~enableLow) | enableHigh) & ~outputDisable & allPins;
             OutputEnables = enable;
 
-            var pulled = pullUp ^ pullDown; // Both on: the chip keeps the level
-            var idle = (pulled & pullUp) | (~pulled & Levels);
+            // Both pulls on: the chip keeps the level. A pull-up on the board is stronger than the pull-down in the chip.
+            var pulled = pullUp ^ pullDown;
+            var idle = (pulled & pullUp) | (~pulled & Levels) | pullUpOutside;
             var undriven = (externalDriven & external) | (~externalDriven & idle);
             var levels = ((enable & output) | (~enable & undriven)) & allPins;
 
@@ -471,6 +479,7 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
         private uint inputEnable;
         private uint outputDisable;
         private uint pullUp;
+        private uint pullUpOutside;
         private uint pullDown;
 
         private readonly List<Tuple<uint, Func<bool?>>> livePins = new List<Tuple<uint, Func<bool?>>>();

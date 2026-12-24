@@ -9,6 +9,7 @@
 #   --flash IMAGE   start from this image and keep it: what the firmware writes is there next time (with the firmware put into it).
 #                   Without it, the flash is empty except for the firmware.
 #   --boot ELF      bootloader for a firmware that is not linked to the start of the flash (default: output/pico_w/egs-boot.elf)
+#   --board NAME    a variant of the board with something connected: platforms/boards/pico_w_NAME.repl
 #   --serial ID     unique ID of the flash, 16 hex digits
 #   --gdb [PORT]    wait at the reset vector for GDB on 127.0.0.1:PORT (default 3333); both cores are threads
 #   --for SECONDS   stop after this much emulated time
@@ -18,12 +19,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
 OUT="$ROOT/output/pico_w"
 CALLER="$PWD"
-image="" boot="$OUT/egs-boot.elf" serial="" gdb="" seconds="" show="" elf="" commands=()
+image="" board=pico_w boot="$OUT/egs-boot.elf" serial="" gdb="" seconds="" show="" elf="" commands=()
 
 usage() { sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p}' "$0"; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --flash) image="$(realpath -m "$2")"; shift ;;
+        --board) board="pico_w_$2"; shift ;;
         --boot) boot="$(realpath "$2")"; shift ;;
         --serial) serial="$2"; shift ;;
         --gdb) gdb=3333; if [[ "${2:-}" =~ ^[0-9]+$ ]]; then gdb="$2"; shift; fi ;;
@@ -46,7 +48,8 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/pico_w.XXXXXX")"
 renode=""
 decoder=""
 cleanup() {
-    trap - EXIT INT TERM
+    trap '' INT TERM
+    trap - EXIT
     if [ -n "$renode" ] && kill -0 "$renode" 2> /dev/null; then
         # Asks Renode to quit, so that the flash is saved
         echo quit >&3 || true
@@ -77,6 +80,7 @@ script="$work/run.resc"
     echo "\$flash=@$work/flash.bin"
     echo "\$rttlog=@$work/log.rtt"
     echo "\$bootrom=@$OUT/bootrom.bin"
+    echo "\$board=@$ROOT/platforms/boards/$board.repl"
     echo "i @$ROOT/scripts/single-node/pico_w.resc"
     echo "sysbus LoadSymbolsFrom @$elf"
     [ -z "$serial" ] || echo "sysbus.ssi UniqueId \"$serial\""

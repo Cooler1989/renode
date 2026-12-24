@@ -28,7 +28,7 @@ cd ~/projects/embedded_gdb_server/bin/egs-probe && cargo run --release
 ```
 
 It puts the bootloader in front of a program that is linked behind it. Options (`run.sh --help`): `--flash IMAGE` keeps the flash from
-one run to the next, `--serial ID`, `--for SECONDS`, `-e COMMAND` for the monitor, `--renode-log`.
+one run to the next, `--serial ID`, `--board NAME`, `--for SECONDS`, `-e COMMAND` for the monitor, `--renode-log`.
 
 **Settings** (name, network, hub, allowed hosts) are set over USB on a real probe. Here they go into the flash image, written by a tool that
 uses the firmware's own `egs-settings` crate:
@@ -38,6 +38,10 @@ output/pico_w/egs-make-settings -o /tmp/settings.bin --name sim-1 --hub auto    
 tools/pico_w/make_flash.py -o /tmp/pico.bin output/pico_w/egs-boot.elf output/pico_w/egs-probe.elf /tmp/settings.bin@0x1FF000
 tools/pico_w/run.sh --flash /tmp/pico.bin output/pico_w/egs-probe.elf
 ```
+
+**A target on the SWD pins:** `run.sh --board dummy_target`. It has memory and the identification registers of a SAMD51P19A, but no
+processor. `sysbus.swd InjectWait 3` and `sysbus.swd InjectFault 1` make it answer the next accesses with WAIT or a bus error; `Accepted`,
+`Waits`, `Faults`, `ProtocolErrors` and `LineResets` count.
 
 **Restarts:** `machine Reset` is the RUN pin. The flash and the RAM keep their contents, and with the RAM the probe's log. To hang core 1 as
 the firmware's test hook does: `sysbus WriteByte` 1 to the address of `EGS_HANG_CORE1` (`sysbus GetSymbolAddress`).
@@ -59,6 +63,7 @@ The server listens on 127.0.0.1 only (`machine StartLocalGdbServer`); Renode's o
 |---|---|
 | `platforms/cpus/rp2040.repl` | the chip |
 | `platforms/boards/pico_w.repl` | the board |
+| `platforms/boards/pico_w_dummy_target.repl` | the board with that target connected |
 | `platforms/cpus/rp2040/RP2040_Base.cs` | base class: set/clear/xor aliases, narrow writes; stub for blocks that are not modelled |
 | `platforms/cpus/rp2040/RP2040_Clocks.cs` | crystal, ring oscillator (random bits), PLLs, clock generators |
 | `platforms/cpus/rp2040/RP2040_System.cs` | resets, power-on state machine, chip reset reason, watchdog, timer |
@@ -68,6 +73,7 @@ The server listens on 127.0.0.1 only (`machine StartLocalGdbServer`); Renode's o
 | `platforms/cpus/rp2040/RP2040_UART.cs` | UARTs with real character times |
 | `platforms/cpus/rp2040/RP2040_PIO.cs` | both PIO blocks: runs the real programs, instruction by instruction |
 | `platforms/cpus/rp2040/RP2040_DMA.cs` | DMA controller |
+| `platforms/cpus/rp2040/RP2040_SWDPort.cs` | SWD debug port and memory access port on GP2, GP3, GP6, and a target without a processor |
 | `platforms/cpus/rp2040/RP2040_ShiftTester.cs` | for tests: the other end of a serial line |
 | `platforms/cpus/rp2040/RP2040_RTT.cs` | reads the RTT log, as a debug probe does |
 | `platforms/cpus/rp2040/LocalGdbServer.cs` | GDB server on 127.0.0.1 |

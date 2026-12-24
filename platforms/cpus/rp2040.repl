@@ -36,6 +36,7 @@ cpu0: CPU.CortexM @ sysbus
         include @platforms/cpus/rp2040/RP2040_PIO.cs
         include @platforms/cpus/rp2040/RP2040_DMA.cs
         include @platforms/cpus/rp2040/RP2040_ShiftTester.cs
+        include @platforms/cpus/rp2040/RP2040_SWDPort.cs
         include @platforms/cpus/rp2040/RP2040_Flash.cs
         include @platforms/cpus/rp2040/RP2040_RTT.cs
         include @platforms/cpus/rp2040/LocalGdbServer.cs

@@ -1,0 +1,9 @@
+// The Pico W with something to debug on its SWD pins: GP2 SWCLK, GP3 SWDIO, GP6 nRESET. The target has memory and the identification
+// registers of a SAMD51P19A, but no processor.
+using "platforms/boards/pico_w.repl"
+
+target: Miscellaneous.RP2040_SWDDummyTarget @ sysbus
+
+swd: Miscellaneous.RP2040_SWDPort @ sysbus
+    gpio: gpio
+    target: target

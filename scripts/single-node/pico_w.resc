@@ -3,14 +3,16 @@
 
 # $flash:   2 MB image, made with tools/pico_w/make_flash.py
 # $rttlog:  raw RTT output, for defmt-print
+# $board:   the board, or one of its variants pico_w_*.repl with something connected
 # $bootrom: made with tools/pico_w/fetch_bootrom.sh
 $name?="pico_w"
 $rttlog?=@pico_w.rtt
 $bootrom?=@output/pico_w/bootrom.bin
+$board?=@platforms/boards/pico_w.repl
 
 using sysbus
 mach create $name
-machine LoadPlatformDescription @platforms/boards/pico_w.repl
+machine LoadPlatformDescription $board
 
 # Loaded once: like the chip's, the flash keeps its contents over a reset
 sysbus LoadBinary $bootrom 0x0
