@@ -32,6 +32,7 @@ cpu0: CPU.CortexM @ sysbus
         include @platforms/cpus/rp2040/RP2040_System.cs
         include @platforms/cpus/rp2040/RP2040_GPIO.cs
         include @platforms/cpus/rp2040/RP2040_SIO.cs
+        include @platforms/cpus/rp2040/RP2040_UART.cs
         include @platforms/cpus/rp2040/RP2040_Flash.cs
         include @platforms/cpus/rp2040/RP2040_RTT.cs
         include @platforms/cpus/rp2040/LocalGdbServer.cs
@@ -102,11 +103,20 @@ pllUsb: Miscellaneous.RP2040_PLL @ sysbus 0x4002C000
 
 busctrl: Miscellaneous.RP2040_Stub @ sysbus 0x40030000
 
-uart0: Miscellaneous.RP2040_Stub @ sysbus 0x40034000
-    resetValues: "0x18=0x90"
+// The pins that carry the UARTs' lines: where the characters come in and go out
+uart0: UART.RP2040_UART @ sysbus 0x40034000
+    clocks: clocks
+    gpio: gpio
+    txPin: 0
+    rxPin: 1
+    IRQ -> nvic0@20 | nvic1@20
 
-uart1: Miscellaneous.RP2040_Stub @ sysbus 0x40038000
-    resetValues: "0x18=0x90"
+uart1: UART.RP2040_UART @ sysbus 0x40038000
+    clocks: clocks
+    gpio: gpio
+    txPin: 4
+    rxPin: 5
+    IRQ -> nvic0@21 | nvic1@21
 
 spi0: Miscellaneous.RP2040_Stub @ sysbus 0x4003C000
 

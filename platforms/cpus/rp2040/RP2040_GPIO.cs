@@ -145,7 +145,28 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
         public uint Levels { get; private set; }
 
         // What the peripherals and the cores see
-        public uint Inputs => ((((Levels & inputEnable) ^ inputInvert) & ~inputLow) | inputHigh) & allPins;
+        public uint Inputs => ToInputs(Levels);
+
+        // The same, but exact for pins whose level is only worked out when somebody looks: for reads by a core or a PIO
+        public uint ReadInputs()
+        {
+            var levels = Levels;
+            foreach(var pin in livePins)
+            {
+                var level = pin.Item2();
+                if(level.HasValue)
+                {
+                    levels = level.Value ? levels | pin.Item1 : levels & ~pin.Item1;
+                }
+            }
+            return ToInputs(levels);
+        }
+
+        // `level` gives the present level of a pin, or null if it is the normal one
+        public void AddLivePin(int pin, Func<bool?> level)
+        {
+            livePins.Add(Tuple.Create(1u << pin, level));
+        }
 
         public uint OutputEnables { get; private set; }
 
@@ -289,6 +310,11 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                 inputEnable |= (pads[pin] & 0x40) != 0 ? bit : 0;
                 outputDisable |= (pads[pin] & 0x80) != 0 ? bit : 0;
             }
+        }
+
+        private uint ToInputs(uint levels)
+        {
+            return ((((levels & inputEnable) ^ inputInvert) & ~inputLow) | inputHigh) & allPins;
         }
 
         private static void AddOverride(uint kind, uint bit, ref uint invert, ref uint low, ref uint high)
@@ -437,6 +463,7 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
         private uint pullUp;
         private uint pullDown;
 
+        private readonly List<Tuple<uint, Func<bool?>>> livePins = new List<Tuple<uint, Func<bool?>>>();
         private readonly uint allPins;
         private readonly int interruptRegisters;
         private readonly uint[] controls;

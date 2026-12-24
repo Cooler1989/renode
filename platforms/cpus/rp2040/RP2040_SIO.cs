@@ -52,7 +52,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             case 0x00:
                 return (uint)Current;
             case 0x04:
-                return banks[0].Inputs;
+                return banks[0].ReadInputs();
             case 0x08:
                 return banks[1].Inputs;
             case 0x10:

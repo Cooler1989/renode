@@ -11,6 +11,13 @@ Start Probe
     # Virtual time need not keep to real time here
     Execute Command             emulation SetGlobalAdvanceImmediately true
 
+# Of a static variable, by its demangled Rust name
+Address Of
+    [Arguments]                 ${name}
+    ${nm}=                      Run Process  nm -C ${BUILD}/egs-probe.elf | grep -E ' ${name}$' | cut -c1-8  shell=True
+    Should Match Regexp         ${nm.stdout}  ^[0-9a-f]{8}$
+    RETURN                      0x${nm.stdout}
+
 *** Test Cases ***
 Probe Should Start On Both Cores
     Start Probe
@@ -30,6 +37,21 @@ Probe Should Feed Its Watchdog
     Should Be Equal As Integers  ${resets}  0
     ${log}=                     Read Log
     Should Contain X Times      ${log}  egs-probe starting after  1
+
+Probe Should Take Every Character From The Target
+    Start Probe
+    Run For                     0.3
+    ${received}=                Address Of  egs_probe::uart::RECEIVED
+    ${dropped}=                 Address Of  egs_probe::uart::DROPPED
+    ${text}=                    Evaluate  'boot: 0123456789 ' * 177
+    Execute Command             sysbus.uart1 WriteString "${text}"
+    # 3009 characters at 115200 baud take 0.261 s
+    Run For                     0.3
+    ${count}=                   Execute Command  sysbus ReadDoubleWord ${received}
+    Should Be Equal As Integers  ${count.strip()}  3009
+    ${count}=                   Execute Command  sysbus ReadDoubleWord ${dropped}
+    Should Be Equal As Integers  ${count.strip()}  0
+    Log Should Not Contain      Overrun  Framing
 
 Bootloader Without Firmware Should Go To The USB Bootloader
     Start Pico                  ${BUILD}/egs-boot.elf

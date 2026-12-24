@@ -305,6 +305,7 @@
 - tests/peripherals/RP2040_GPIO.robot
 - tests/peripherals/RP2040_SIO.robot
 - tests/peripherals/RP2040_System.robot
+- tests/peripherals/RP2040_UART.robot
 - tests/tools/renode-test.robot
 
 - signal_handling:
