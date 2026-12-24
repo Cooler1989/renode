@@ -35,6 +35,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `platforms/cpus/atsamd5x/SAMD5_TC.cs` | timer/counter TC0-7: counting, compare, waveform output, capture |
 | `platforms/cpus/atsamd5x/SAMD5_DMAC.cs`, `SAMD5_EVSYS.cs` | DMA controller, event system |
 | `platforms/cpus/atsamd5x/OpenThermPeer.cs` | the other end of an OpenTherm bus: boiler or thermostat, at pin level |
+| `platforms/cpus/atsamd5x/BoilerThermalModel.cs` | burner, heating loop and tank of that boiler (`sysbus.boiler Simulate true`); port of `~/projects/rusty_boiler/boiler_simulation_ot_lib`, keep both the same |
 | `platforms/cpus/atsamd5x/SAMD5_SERCOM_USART.cs` | SERCOM as UART: four interrupt lines, receive, DMA requests |
 | `platforms/cpus/atsamd5x/SAMD5_WDT.cs`, `SAMD5_RSTC.cs` | watchdog, reset controller (`RCAUSE`) |
 | `platforms/cpus/atsamd5x/SAMD5_SERCOM_SPI.cs` | SERCOM as SPI master with one device: LCD, microSD, header |

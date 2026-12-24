@@ -7,6 +7,7 @@ boiler: Miscellaneous.OpenThermPeer @ sysbus
     outputIdleHigh: false
     0 -> gpioB@8 | eic@8 | tc4@1
     preinit:
+        include @platforms/cpus/atsamd5x/BoilerThermalModel.cs
         include @platforms/cpus/atsamd5x/OpenThermPeer.cs
 
 gpioB:

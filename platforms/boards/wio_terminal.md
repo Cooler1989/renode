@@ -11,6 +11,7 @@ Runs an Arduino (Seeed SAMD core) or Embassy ELF for the Wio Terminal (ATSAMD51P
 | `platforms/cpus/atsamd5x/SAMD5_TC.cs` | Timer/counter TC0-TC7 |
 | `platforms/cpus/atsamd5x/SAMD5_DMAC.cs`, `SAMD5_EVSYS.cs` | DMA controller, event system |
 | `platforms/cpus/atsamd5x/OpenThermPeer.cs` | OpenTherm boiler or thermostat at pin level |
+| `platforms/cpus/atsamd5x/BoilerThermalModel.cs` | Burner, heating loop and hot water tank of that boiler |
 | `platforms/boards/wio_terminal_ot_boiler.repl`, `wio_terminal_ot_proxy.repl` | Board with an emulated boiler, or boiler and thermostat |
 | `platforms/cpus/atsamd5x/SAMD5_SERCOM_USART.cs` | SERCOM as UART (Serial1, Serial2) |
 | `platforms/cpus/atsamd5x/SAMD5_WDT.cs`, `SAMD5_RSTC.cs` | Watchdog, reset controller |
@@ -130,6 +131,25 @@ start
   was seen on the wire; `logLevel 0 sysbus.boiler` logs every frame.
 - `InputIdleHigh` and `OutputIdleHigh` set the pin levels of an idle bus, for other adapters.
 
+### A boiler that heats
+
+`sysbus.boiler Simulate true` (default in `wio_terminal_mqtt.resc`, `$simulate=false` before `i` turns it off) lets the boiler react: the
+burner starts when the firmware enables heating and the flow is 6 degrees below the setpoint, modulates, and goes off 8 degrees
+above it; hot water has priority. The firmware sees flame, CH and DHW mode, modulation (17), tap flow (19), flow (25), tank (26)
+and return (28) temperature, burner starts (116) and burner hours (120, 123).
+
+- The model is a port of `boiler_simulation_ot_lib`, whose burner start is fitted to a gas meter log of the owner's boiler. It is not
+  that boiler: heating loop, tank and house are estimates, and faults, frost protection or a lost bus are not simulated.
+- Heating has to be enabled: button A, or `mqtt_broker.sh pub wio_opentherm/wio_ot_02524e444501/cmd/ch_enable true`.
+- `Flame`, `BurnerPhase`, `Heating`, `BurnerPower`, `BurnerStarts`, `FlowTemperature`, `ReturnTemperature`, `TankTemperature` show its state.
+- `SetValue 25 0x2600` puts the heating loop at 38 degrees and lets it go on from there, `SetValue 26 ...` does so for the tank.
+- `TapFlow 6` draws 6 l/min of hot water, `TapFlow 0` closes the tap.
+- Waiting is shortened: the heating loop and the pause between two burns run 6 times faster than in reality, cooling of the
+  tank 20 times. `UseRealTimes` turns that off.
+- `SetParameter "ChPowerLimit" 20000` changes the boiler; the names are in `BoilerThermalModel.cs`.
+- Hours in less time: `emulation SetGlobalAdvanceImmediately true` runs as fast as the PC can, without changing the results. With MQTT
+  the broker and Home Assistant still use real time, so their time axis is then compressed.
+
 This checks the protocol and the timer/DMA logic. Edge slew, noise and the analog side of the adapter are not modelled.
 
 ## SERCOM USART
@@ -191,7 +211,7 @@ tools/wio_terminal/mqtt_broker.sh pub wio_opentherm/wio_ot_02524e444501/cmd/ch_s
 tools/wio_terminal/mqtt_broker.sh stop                         # also forgets all retained messages
 ```
 
-The firmware runs its real OpenTherm driver against `sysbus.boiler`: `boiler SetValue 25 0x3780` (55.5 degrees) shows up in the
+The firmware runs its real OpenTherm driver against `sysbus.boiler`, which heats (see above): `boiler SetValue 25 0x3780` (55.5 degrees) shows up in the
 `state` topic, and the setpoint command arrives in `boiler GetValue 1` (0x3400). If port 1883 is taken, use
 `MQTT_PORT=18830 tools/wio_terminal/mqtt_broker.sh start` and set `$mqttport=18830` before `i`.
 

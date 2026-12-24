@@ -18,6 +18,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
     // GPIO input 0:  the firmware's TX pin.    GPIO output 0: the firmware's RX pin.
     // InputIdleHigh / OutputIdleHigh: level of the pin while the bus is idle; adapters differ and most invert.
     //
+    // Simulate = true lets a boiler heat (BoilerThermalModel.cs, include it first): it takes CH/DHW enable from the status
+    // exchange and the setpoints from IDs 1 and 56, and provides the slave status, IDs 17, 19, 25, 26, 28, 116, 120 and 123.
+    // Otherwise the values stay as they are set.
+    //
     // Frame: start bit 1, 32 bits MSB first, stop bit 1; Manchester coded with 1 ms per bit, a 1 is active -> idle.
     public class OpenThermPeer : IPeripheral, IGPIOReceiver, INumberedGPIOOutput
     {
@@ -38,6 +42,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             delayTimer = new LimitTimer(machine.ClockSource, 1000, this, "delay", 1, Direction.Ascending,
                 workMode: WorkMode.OneShot, eventEnabled: true);
             delayTimer.LimitReached += OnDelayPassed;
+
+            simulationTimer = new LimitTimer(machine.ClockSource, 1000, this, "simulation", (ulong)(BoilerThermalModel.Step * 1000),
+                Direction.Ascending, eventEnabled: true);
+            simulationTimer.LimitReached += AdvanceSimulation;
 
             // Boiler data; a request for any other ID is answered with UNKNOWN-DATAID
             values = new Dictionary<int, ushort>
@@ -60,6 +68,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             Reset();
         }
 
+        // A reset of the machine is one of the firmware's board: the boiler stays as warm as it is
         public void Reset()
         {
             receiveTimer.Enabled = false;
@@ -141,9 +150,18 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         }
 
         // Boiler: value returned for a data ID
+        // While it simulates, IDs 25 and 26 set the temperature from which it goes on
         public void SetValue(int id, ushort value)
         {
             values[id] = value;
+            if(id == 25)
+            {
+                boiler.Flow = boiler.Return = FromF88(value);
+            }
+            else if(id == 26)
+            {
+                boiler.Tank = FromF88(value);
+            }
         }
 
         // Last value the firmware wrote to the ID, or the preset
@@ -160,6 +178,29 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public void RemoveValue(int id)
         {
             values.Remove(id);
+        }
+
+        // Parameter of the simulation, see ParameterSet in BoilerThermalModel.cs
+        public void SetParameter(string name, double value)
+        {
+            AccessParameter(() =>
+            {
+                boiler.Parameters.Set(name, value);
+                return value;
+            });
+        }
+
+        public double GetParameter(string name)
+        {
+            return AccessParameter(() => boiler.Parameters.Get(name));
+        }
+
+        // The defaults shorten waiting: the heating loop and the pause between burns 6 times, cooling of the tank 20 times
+        public void UseRealTimes()
+        {
+            SetParameter("ChSpeedup", 1);
+            SetParameter("AntiCycleSpeedup", 1);
+            SetParameter("DhwStandbySpeedup", 1);
         }
 
         // Thermostat: replaces the list of requests by this one. Message type 0 = READ-DATA, 1 = WRITE-DATA
@@ -184,6 +225,52 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             ShortestBit = ulong.MaxValue;
             LongestBit = 0;
         }
+
+        public bool Simulate
+        {
+            get => simulationTimer.Enabled;
+            set
+            {
+                if(value && IsThermostat)
+                {
+                    throw new RecoverableException("Only a boiler can simulate heating");
+                }
+                if(value && !Simulate)
+                {
+                    foreach(var id in SimulatedIds)
+                    {
+                        values.TryAdd(id, 0);
+                    }
+                    PublishSimulation();
+                }
+                simulationTimer.Enabled = value;
+            }
+        }
+
+        // Hot water drawn from the tank in litres per minute
+        public double TapFlow
+        {
+            get => boiler.TapFlow;
+            set => boiler.TapFlow = value;
+        }
+
+        public bool Flame => boiler.Flame;
+
+        public string BurnerPhase => boiler.Phase.ToString();
+
+        // What the burner heats: None, Ch or Dhw
+        public string Heating => boiler.Mode.ToString();
+
+        // W
+        public double BurnerPower => boiler.Power;
+
+        public uint BurnerStarts => boiler.BurnerStarts;
+
+        public double FlowTemperature => boiler.Flow;
+
+        public double ReturnTemperature => boiler.Return;
+
+        public double TankTemperature => boiler.Tank;
 
         public bool IsThermostat { get; }
 
@@ -234,6 +321,17 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public IReadOnlyDictionary<int, IGPIO> Connections { get; }
 
+        private static double FromF88(ushort value)
+        {
+            return (short)value / 256.0;
+        }
+
+        // Reported with a resolution of 0.1, like the reference of the model does
+        private static ushort ToF88(double value)
+        {
+            return (ushort)(short)Math.Round(Math.Round(value, 1) * 256);
+        }
+
         private static uint MakeFrame(uint messageType, uint id, uint value)
         {
             var frame = ((messageType & 0x7) << 28) | ((id & 0xFF) << 16) | (value & 0xFFFF);
@@ -248,6 +346,56 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 ones++;
             }
             return (ones & 1) == 0;
+        }
+
+        private static double AccessParameter(Func<double> access)
+        {
+            try
+            {
+                return access();
+            }
+            catch(ArgumentException e)
+            {
+                throw new RecoverableException(e.Message);
+            }
+        }
+
+        private void AdvanceSimulation()
+        {
+            var flame = boiler.Flame;
+            boiler.Advance();
+            PublishSimulation();
+            if(flame != boiler.Flame)
+            {
+                this.Log(LogLevel.Info, "Burner {0}, flow {1:F1}, setpoint {2:F1}, tank {3:F1}",
+                    boiler.Flame ? $"on for {boiler.Mode}" : "off", boiler.Flow, boiler.ChSetpoint, boiler.Tank);
+            }
+        }
+
+        private void PublishSimulation()
+        {
+            // Slave status: bit 1 CH mode, 2 DHW mode, 3 flame. The fault bits stay as they were set
+            var status = (boiler.Mode == BoilerThermalModel.HeatMode.Ch ? 2 : 0) | (boiler.Mode == BoilerThermalModel.HeatMode.Dhw ? 4 : 0)
+                | (boiler.Flame ? 8 : 0);
+            values.TryGetValue(0, out var oldStatus);
+            Publish(0, (ushort)((oldStatus & ~0xE) | status));
+            Publish(17, ToF88(boiler.Modulation));
+            Publish(19, ToF88(boiler.TapFlow));
+            Publish(25, ToF88(boiler.Flow));
+            Publish(26, ToF88(boiler.Tank));
+            Publish(28, ToF88(boiler.Return));
+            Publish(116, (ushort)boiler.BurnerStarts);
+            Publish(120, (ushort)(boiler.BurnerSeconds / 3600));
+            Publish(123, (ushort)(boiler.DhwBurnerSeconds / 3600));
+        }
+
+        // An ID taken away with RemoveValue stays unknown
+        private void Publish(int id, ushort value)
+        {
+            if(values.ContainsKey(id))
+            {
+                values[id] = value;
+            }
         }
 
         private void OnReceiveTimeout()
@@ -331,11 +479,24 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     return MakeFrame(UnknownId, (uint)id, value);
                 }
                 values[id] = value;
+                if(id == 1)
+                {
+                    boiler.ChSetpoint = FromF88(value);
+                }
+                else if(id == 56)
+                {
+                    boiler.DhwSetpoint = FromF88(value);
+                }
                 return MakeFrame(WriteAck, (uint)id, value);
             }
             if(!known)
             {
                 return MakeFrame(UnknownId, (uint)id, value);
+            }
+            if(id == 0)
+            {
+                boiler.ChEnabled = (value & 0x100) != 0;
+                boiler.DhwEnabled = (value & 0x200) != 0;
             }
             // The status exchange returns the master's byte with the slave's
             return MakeFrame(ReadAck, (uint)id, id == 0 ? (uint)((value & 0xFF00) | (stored & 0xFF)) : stored);
@@ -417,6 +578,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private bool[] transmitted;
         private int position;
 
+        private readonly BoilerThermalModel boiler = new BoilerThermalModel();
+        private readonly LimitTimer simulationTimer;
         private readonly Dictionary<int, ushort> values;
         private readonly List<uint> requests;
         private readonly Queue<int> lastIds = new Queue<int>();
@@ -429,6 +592,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private const ulong MinimumMidBitGap = 750;
         private const ulong ReceiveTimeout = 1300;
         private const ulong AnswerTimeout = 900;
+
+        private static readonly int[] SimulatedIds = { 0, 17, 19, 25, 26, 28, 116, 120, 123 };
 
         private static readonly string[] MessageTypes =
         {

@@ -74,6 +74,10 @@ Wait for `Connected to 127.0.0.1:1883` (10 to 20 s; the start-up of the radio is
 | `sysbus.boiler FrameErrors` | 0 |
 | `sysbus.sercom7.lcd SaveScreenshot @/abs/lcd.png` | shows the same values |
 
+The boiler heats in this session (`$simulate=false` before `i` for fixed values): enable heating with button A or
+`cmd/ch_enable true`, then watch `sysbus.boiler Flame`, `FlowTemperature`, `BurnerStarts`; `TapFlow 6` draws hot water. After
+`SetValue 25` the temperature goes on from there. `emulation SetGlobalAdvanceImmediately true` runs faster than real time.
+
 Values are f8.8: degrees times 256. Judge by what reached `sysbus.boiler`, not only by what the firmware reports.
 
 Normal in the log: `OT-FAIL ... st=UNKID` (the emulated boiler does not have that ID), `Time sync failed: no reply` (no time
@@ -94,7 +98,7 @@ Reports are in `output/wio_terminal/results`. The MQTT suites start their own br
 ## What a pass proves
 
 Boot, control logic, driver timing in virtual time, protocol, UI, reconnects. It does **not** prove electrical behaviour, real Wi-Fi,
-the behaviour of the Viessmann boiler (the emulated one stores values, it does not heat) or long runs. Say so when reporting:
+the behaviour of the Viessmann boiler (the emulated one has a simple thermal model, no faults or safety logic) or long runs. Say so when reporting:
 "ready for a bench test", never "works on the hardware".
 
 ## Problems

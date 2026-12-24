@@ -32,6 +32,9 @@ machine Reset
 # IDs that the controller probes
 boiler SetValue 27 0
 boiler SetValue 127 0
+# The boiler heats: burner, heating loop and tank follow the setpoints. false = the values stay as they are set
+$simulate?=true
+boiler Simulate $simulate
 
 sercom0.rtl8720 MapPort 1883 $mqttport
 showAnalyzer sercom2

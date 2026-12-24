@@ -35,4 +35,8 @@ Section 1 of `platforms/boards/wio_terminal_emulation_plan.md` has the rules. Th
 - A `CCBUFx` write on a capture channel must not leave `SYNCBUSY` set.
 - RX of the OpenTherm bus idles low, TX idles high, for both firmwares.
 - C# models cannot be serialized: run the tests with `CREATE_SNAPSHOT_ON_FAIL:False`, as `run_tests.sh` does.
+- `BoilerThermalModel.cs` follows `boiler_simulation_ot_lib/doc/sim_model_reference.py`. Change the reference first (it is the owner's
+  repository: ask), then the port, and compare both step by step.
+- Emulation is held to real time. For long scenarios in tests: `emulation SetGlobalAdvanceImmediately true`.
+- Arguments of Robot keywords are text: `${timeout * 4}` repeats it. Convert first.
 - Host sockets (`RTL8720_ERPC.cs`) go to 127.0.0.1 only, in one place (`ToHost`). Keep it that way.
