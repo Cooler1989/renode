@@ -52,7 +52,7 @@ gpioC: GPIOPort.SAMD5_PORT @ sysbus 0x41008100
 
 gpioD: GPIOPort.SAMD5_PORT @ sysbus 0x41008180
 
-// EIC: EXTINT0-15 on outputs 0-15, event outputs (to EVSYS) on 16-31. The pads that reach it are wired at their source:
+// EIC: EXTINT0-15 on outputs 0-15, event outputs (EVSYS generators 18-33) on 16-31. The pads that reach it are wired at their source:
 // buttons below (PD08 3, PD09 4, PD10 5, PD12 7, PD20 10, PC27 11, PC28 12; PC26 shares line 10 and is not wired).
 eic: IRQControllers.SAMD5_EIC @ sysbus 0x40002800
     0 -> nvic@12
@@ -71,6 +71,7 @@ eic: IRQControllers.SAMD5_EIC @ sysbus 0x40002800
     13 -> nvic@25
     14 -> nvic@26
     15 -> nvic@27
+    [16-31] -> evsys@[18-33]
     preinit:
         include @platforms/cpus/atsamd5x/SAMD5_EIC.cs
 
@@ -188,40 +189,64 @@ freqm: Miscellaneous.SAMD5_Stub @ sysbus 0x40002C00
 tc0: Timers.SAMD5_TC @ sysbus 0x40003800
     frequency: 120000000
     0 -> nvic@107
+    1 -> dmac@44
+    2 -> dmac@45
+    3 -> dmac@46
     preinit:
         include @platforms/cpus/atsamd5x/SAMD5_TC.cs
 
 tc1: Timers.SAMD5_TC @ sysbus 0x40003C00
     frequency: 120000000
     0 -> nvic@108
+    1 -> dmac@47
+    2 -> dmac@48
+    3 -> dmac@49
 
 tc2: Timers.SAMD5_TC @ sysbus 0x4101A000
     frequency: 120000000
     0 -> nvic@109
+    1 -> dmac@50
+    2 -> dmac@51
+    3 -> dmac@52
     4 -> gpioA@48
     5 -> gpioA@49
 
 tc3: Timers.SAMD5_TC @ sysbus 0x4101C000
     frequency: 120000000
     0 -> nvic@110
+    1 -> dmac@53
+    2 -> dmac@54
+    3 -> dmac@55
 
 tc4: Timers.SAMD5_TC @ sysbus 0x42001400
     frequency: 120000000
     0 -> nvic@111
+    1 -> dmac@56
+    2 -> dmac@57
+    3 -> dmac@58
     4 -> gpioB@40
     5 -> gpioB@41
 
 tc5: Timers.SAMD5_TC @ sysbus 0x42001800
     frequency: 120000000
     0 -> nvic@112
+    1 -> dmac@59
+    2 -> dmac@60
+    3 -> dmac@61
 
 tc6: Timers.SAMD5_TC @ sysbus 0x43001400
     frequency: 120000000
     0 -> nvic@113
+    1 -> dmac@62
+    2 -> dmac@63
+    3 -> dmac@64
 
 tc7: Timers.SAMD5_TC @ sysbus 0x43001800
     frequency: 120000000
     0 -> nvic@114
+    1 -> dmac@65
+    2 -> dmac@66
+    3 -> dmac@67
 
 // TCC0 (stub)
 tcc0: Miscellaneous.SAMD5_Stub @ sysbus 0x41016000
@@ -261,19 +286,28 @@ dsu: Miscellaneous.SAMD5_Stub @ sysbus 0x41002000
 cmcc: Miscellaneous.SAMD5_Stub @ sysbus 0x41006000
     size: 0x400
 
-// DMAC (stub): no transfers
-dmac: Miscellaneous.SAMD5_Stub @ sysbus 0x4100A000
-    size: 0x400
-    selfClearing: "0x0=0x01,0x40=0x01,0x50=0x01,0x60=0x01,0x70=0x01,0x80=0x01,0x90=0x01,0xA0=0x01,0xB0=0x01,0xC0=0x01,0xD0=0x01,0xE0=0x01,0xF0=0x01,0x100=0x01,0x110=0x01,0x120=0x01,0x130=0x01,0x140=0x01,0x150=0x01,0x160=0x01,0x170=0x01,0x180=0x01,0x190=0x01,0x1A0=0x01,0x1B0=0x01,0x1C0=0x01,0x1D0=0x01,0x1E0=0x01,0x1F0=0x01,0x200=0x01,0x210=0x01,0x220=0x01,0x230=0x01"
+// DMAC: the input number is the trigger source (CHCTRLA.TRIGSRC). Channels 0-3 have their own interrupt
+dmac: DMA.SAMD5_DMAC @ sysbus 0x4100A000
+    [0-4] -> nvic@[31-35]
+    preinit:
+        include @platforms/cpus/atsamd5x/SAMD5_DMAC.cs
 
 // HMATRIX (stub)
 hmatrix: Miscellaneous.SAMD5_Stub @ sysbus 0x4100C000
     size: 0x400
 
-// EVSYS (stub): no event routing
-evsys: Miscellaneous.SAMD5_Stub @ sysbus 0x4100E000
-    size: 0x400
-    selfClearing: "0x0=0x01"
+// EVSYS: input number = event generator, output number = event user. TC0-7 event inputs are users 44-51
+evsys: Miscellaneous.SAMD5_EVSYS @ sysbus 0x4100E000
+    44 -> tc0@0
+    45 -> tc1@0
+    46 -> tc2@0
+    47 -> tc3@0
+    48 -> tc4@0
+    49 -> tc5@0
+    50 -> tc6@0
+    51 -> tc7@0
+    preinit:
+        include @platforms/cpus/atsamd5x/SAMD5_EVSYS.cs
 
 // RAMECC (stub)
 ramecc: Miscellaneous.SAMD5_Stub @ sysbus 0x41020000
