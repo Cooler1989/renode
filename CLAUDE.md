@@ -56,6 +56,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `tools/wio_terminal/build_rust_firmware.sh` | builds the `rust_ot_wio` variants into `output/wio_terminal/<variant>.elf` |
 | `tools/wio_terminal/build_cpp_firmware.sh` | builds the C++ firmware's committed HEAD into `output/wio_terminal/cpp_<env>.elf` |
 | `tools/wio_terminal/mqtt_broker.sh` | Mosquitto in Docker on 127.0.0.1: start, watch, pub, stop |
+| `tools/wio_terminal/home_assistant.py` | Home Assistant in Docker on 127.0.0.1:8123 for that broker: start, stop, reset, token, entities |
 | `tools/wio_terminal/make_sd_image.sh` | creates an empty card image with a FAT16 partition |
 | `tools/wio_terminal/run_tests.sh` | runs the regression set |
 | `tools/export-patches.sh` | exports the local commits as `git am` patches |

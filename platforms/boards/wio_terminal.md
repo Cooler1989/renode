@@ -201,6 +201,27 @@ The firmware runs its real OpenTherm driver against `sysbus.boiler`: `boiler Set
 - `net_provision.elf` also stores 192.168.77.1:5514 as UDP log collector: `nc -klu 127.0.0.1 5514` shows that log. Time sync goes to
   the gateway, port 123.
 
+### Home Assistant in Docker
+
+```bash
+tools/wio_terminal/home_assistant.py start      # after mqtt_broker.sh start; about 10 s
+tools/wio_terminal/home_assistant.py entities   # what it knows about the boiler
+tools/wio_terminal/home_assistant.py stop       # keeps the configuration, `reset` deletes it
+```
+
+Open http://127.0.0.1:8123, login `renode` / `renode`. It listens on 127.0.0.1 only, uses the broker `renode-mqtt` and is separate from
+a real installation. The device "Wio OpenTherm Boiler" appears by itself through MQTT discovery. `default_config` is left out, so
+it does not search the network for devices.
+
+The tools of `rust_ot_wio/tools/ha_sim` talk to the **real** Home Assistant by default. Always give them the local address and token:
+
+```bash
+cd ~/projects/rusty_boiler/rust_ot_wio
+HA_TOKEN=$(~/projects/renode/tools/wio_terminal/home_assistant.py token) python3 tools/ha_sim/ha_dashboard.py \
+    --ha http://127.0.0.1:8123 --token-cmd false --device wio_opentherm_boiler --mqtt-id wio_ot_02524e444501 \
+    --url-path boiler-renode --title "Boiler (Renode)"
+```
+
 ## Watchdog and reset cause
 
 `SAMD5_WDT` runs from the 1.024 kHz clock, with early warning and window mode. It is off after every reset: the NVM User Row

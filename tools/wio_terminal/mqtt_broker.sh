@@ -24,6 +24,8 @@ case "${1:-}" in
     start)
         [ "$PORT" = 0 ] && PORT=
         docker run -d --rm --name "$NAME" -p "127.0.0.1:$PORT:1883" "$IMAGE" mosquitto -c /mosquitto-no-auth.conf > /dev/null
+        # home_assistant.py reaches the broker through this network
+        if docker network inspect renode > /dev/null 2>&1; then docker network connect renode "$NAME"; fi
         for _ in $(seq 50); do
             if docker exec "$NAME" mosquitto_pub -t renode/ready -m 1 2> /dev/null; then
                 port
