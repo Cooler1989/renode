@@ -1,0 +1,12 @@
+[package]
+name = "pio-reference"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Runs the probe's PIO programs in the firmware repository's own simulator, as a reference for the emulated RP2040."
+
+[workspace]
+
+[dependencies]
+pio-swd-sim = { path = "../../../../embedded_gdb_server/tools/pio-swd-sim" }
+pio = "0.3"

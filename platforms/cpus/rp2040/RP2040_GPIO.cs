@@ -129,6 +129,16 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             }
         }
 
+        public uint GetOutputs(int function)
+        {
+            return outputs[function];
+        }
+
+        public uint GetOutputEnables(int function)
+        {
+            return enables[function];
+        }
+
         public void SetPad(int pin, uint value)
         {
             pads[pin] = value;

@@ -83,7 +83,7 @@ namespace Antmicro.Renode.Peripherals.UART
                     gpio.SetExternal(rxPin, true);
                 }
                 arriving.Enqueue(value);
-                if(!line.Enabled)
+                if(!lineBusy)
                 {
                     StartFrame();
                 }
@@ -331,6 +331,7 @@ namespace Antmicro.Renode.Peripherals.UART
 
         private void StartFrame()
         {
+            lineBusy = true;
             current = arriving.Dequeue();
             var rate = LineBaudRate != 0 ? LineBaudRate : BaudRate != 0 ? BaudRate : 115200;
             lineRate = rate;
@@ -346,6 +347,7 @@ namespace Antmicro.Renode.Peripherals.UART
                 {
                     Receive(current, lineRate);
                 }
+                lineBusy = false;
                 if(arriving.Count > 0)
                 {
                     StartFrame();
@@ -412,12 +414,12 @@ namespace Antmicro.Renode.Peripherals.UART
         // For whoever reads the pin right now; null: nothing is being sent, the pin has its normal level
         private bool? LineLevel()
         {
-            if(!line.Enabled)
+            if(!lineBusy)
             {
                 return null;
             }
             SyncTime();
-            return line.Enabled ? WireLevel(current, (time.Value - lineStart) * (double)lineRate / Nanoseconds) : (bool?)null;
+            return lineBusy ? WireLevel(current, (time.Value - lineStart) * (double)lineRate / Nanoseconds) : (bool?)null;
         }
 
         private void UpdateInterrupts()
@@ -472,6 +474,7 @@ namespace Antmicro.Renode.Peripherals.UART
         private uint lowPower;
         private bool overrun;
         private bool connected;
+        private bool lineBusy;
         private byte? shifting;
         private byte current;
         private uint lineRate;

@@ -66,6 +66,9 @@ The server listens on 127.0.0.1 only (`machine StartLocalGdbServer`); Renode's o
 | `platforms/cpus/rp2040/RP2040_SIO.cs` | GPIO for the cores, FIFOs between them, spinlocks, dividers |
 | `platforms/cpus/rp2040/RP2040_Flash.cs` | flash interface with the W25Q16JV behind it |
 | `platforms/cpus/rp2040/RP2040_UART.cs` | UARTs with real character times |
+| `platforms/cpus/rp2040/RP2040_PIO.cs` | both PIO blocks: runs the real programs, instruction by instruction |
+| `platforms/cpus/rp2040/RP2040_DMA.cs` | DMA controller |
+| `platforms/cpus/rp2040/RP2040_ShiftTester.cs` | for tests: the other end of a serial line |
 | `platforms/cpus/rp2040/RP2040_RTT.cs` | reads the RTT log, as a debug probe does |
 | `platforms/cpus/rp2040/LocalGdbServer.cs` | GDB server on 127.0.0.1 |
 | `scripts/single-node/pico_w.resc` | starts the board from a flash image |
@@ -82,6 +85,7 @@ The models were written for this board from the RP2040 datasheet, the SVD and `e
 | `sysbus.gpio GetLevel 5` | level of a pin |
 | `sysbus.uart1 WriteString "text"`, `sysbus.uart1 CreateFileBackend @file true` | be the target's UART: send, and record what comes |
 | `sysbus.uart1 LineBaudRate 57600` | send at another rate than the UART expects; 0 = the same |
+| `sysbus.pio1 TracePins @file 0xC` | record GP2 and GP3 after each PIO instruction that changes them |
 | `sysbus.ssi UniqueId "E660000000000001"` | the flash's unique ID, which is the probe's serial number |
 | `sysbus.ssi Timing false` | erase and program in no time |
 | `sysbus.rosc Seed 1` | the same random numbers at each start |
@@ -99,6 +103,8 @@ The models were written for this board from the RP2040 datasheet, the SVD and `e
 - A block that is held in reset or has no clock can still be used.
 - USB: the port is never connected. Its registers only store values.
 - UART: the bits of received characters show on the pin when a core reads it, but cause no pin interrupts. The TX pin does not move.
-- Only stored, not modelled: PIO, DMA, SPI, I2C, ADC, PWM, RTC. Each first access to a register is logged as
+- PIO and DMA take no time: a state machine runs until it has to wait. What a program puts on the pins is right in every step and in its
+  order, but not in its speed: SWCLK has no frequency here. A program that never waits is slowed down to its real speed.
+- Only stored, not modelled: SPI, I2C, ADC, PWM, RTC. Each first access to a register is logged as
   `Not modelled: ...`.
 - A pass means "ready for the bench", not "works on the chip".

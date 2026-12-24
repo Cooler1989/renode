@@ -301,8 +301,10 @@
 - tests/peripherals/SAMD5_SERCOM_USART.robot
 - tests/peripherals/SAMD5_TC.robot
 - tests/peripherals/SAMD5_WDT.robot
+- tests/peripherals/RP2040_DMA.robot
 - tests/peripherals/RP2040_Flash.robot
 - tests/peripherals/RP2040_GPIO.robot
+- tests/peripherals/RP2040_PIO.robot
 - tests/peripherals/RP2040_SIO.robot
 - tests/peripherals/RP2040_System.robot
 - tests/peripherals/RP2040_UART.robot
