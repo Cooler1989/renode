@@ -1,0 +1,13 @@
+// Wio Terminal with an OpenTherm boiler on the right Grove connector: TX PB09, RX PB08.
+// Pin levels as both rust_ot_wio drivers and the C++ firmware expect them: TX idles high, RX idles low.
+using "./wio_terminal.repl"
+
+boiler: Miscellaneous.OpenThermPeer @ sysbus
+    inputIdleHigh: true
+    outputIdleHigh: false
+    0 -> gpioB@8 | eic@8 | tc4@1
+    preinit:
+        include @platforms/cpus/atsamd5x/OpenThermPeer.cs
+
+gpioB:
+    9 -> boiler@0

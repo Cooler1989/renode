@@ -9,6 +9,9 @@ Runs an Arduino (Seeed SAMD core) or Embassy ELF for the Wio Terminal (ATSAMD51P
 | `platforms/cpus/atsamd5x/SAMD5_PORT.cs` | PORT group model (SAM D5x layout, PINCFG/PMUX/WRCONFIG) |
 | `platforms/cpus/atsamd5x/SAMD5_EIC.cs` | External interrupt controller |
 | `platforms/cpus/atsamd5x/SAMD5_TC.cs` | Timer/counter TC0-TC7 |
+| `platforms/cpus/atsamd5x/SAMD5_DMAC.cs`, `SAMD5_EVSYS.cs` | DMA controller, event system |
+| `platforms/cpus/atsamd5x/OpenThermPeer.cs` | OpenTherm boiler or thermostat at pin level |
+| `platforms/boards/wio_terminal_ot_boiler.repl`, `wio_terminal_ot_proxy.repl` | Board with an emulated boiler, or boiler and thermostat |
 | `scripts/pydev/samd5-clocks.py` | Makes clock/oscillator status registers report ready, so clock init does not spin |
 | `scripts/pydev/samd5-sercom-sink.py` | SPI/I2C SERCOMs: transfers complete at once, data is discarded |
 | `scripts/single-node/wio_terminal.resc` | Loads the board and your ELF |
@@ -85,6 +88,43 @@ The decisions taken where the datasheet is ambiguous are listed at the top of th
 Not modelled: counting events, minimum/maximum capture, event outputs, the client half of a 32-bit pair.
 In the board description TC2 drives PA16/PA17 and TC4 drives PB08/PB09.
 
+## DMAC and EVSYS
+
+`SAMD5_DMAC` runs descriptors from SRAM for all 32 channels: block, burst and transaction triggers, linked
+descriptors, step sizes, write-back, `TCMPL`/`TERR`/`SUSP` interrupts. A transfer takes no emulated time.
+
+- `TCMPL` is set after the last block of a transaction even with `BLOCKACT = NOACT`. The register description
+  does not say so, but atsamd-hal and Adafruit_ZeroDMA depend on it on the real board.
+- Not modelled: CRC, event inputs/outputs, round-robin arbitration.
+
+`SAMD5_EVSYS` routes generators to users: levels on the asynchronous path, pulses on selected edges on the
+other two. Only the EIC lines (generators 18-33) and the TC event inputs (users 44-51) are connected. `USERm`
+registers are 4 bytes apart, as in Microchip's device headers; the datasheet prints a spacing of 1.
+
+## OpenTherm bus
+
+`wio_terminal_ot_boiler.repl` adds `sysbus.boiler` to the right Grove connector (TX PB09, RX PB08),
+`wio_terminal_ot_proxy.repl` also adds `sysbus.thermostat` to the left one (TX PA17, RX PA16). The firmware's real
+bus drivers run against them:
+
+```
+mach create "wio"
+machine LoadPlatformDescription @platforms/boards/wio_terminal_ot_boiler.repl
+sysbus LoadELF @output/wio_terminal/hw_mfrq.elf
+cpu0 VectorTableOffset 0x0
+showAnalyzer sysbus.sercom2
+start
+```
+
+- `sysbus.boiler SetValue 25 0x3780` sets the answer for a data ID (here the boiler temperature, 55.5 in f8.8),
+  `GetValue 1` reads what the firmware wrote, `RemoveValue 25` makes the ID unknown.
+- `sysbus.boiler IgnoreRequests 1` leaves the next request unanswered, `CorruptFrames 1` breaks the next parity bit.
+- `FramesReceived`, `FramesSent`, `FrameErrors`, `Glitches`, `ShortestBit`, `LongestBit` (us) and `LastIds` tell what
+  was seen on the wire; `logLevel 0 sysbus.boiler` logs every frame.
+- `InputIdleHigh` and `OutputIdleHigh` set the pin levels of an idle bus, for other adapters.
+
+This checks the protocol and the timer/DMA logic. Edge slew, noise and the analog side of the adapter are not modelled.
+
 ## Flash
 
 The 512 KiB flash at `0x0` is programmed through the NVMCTRL at `0x41004000` (512-byte pages, 16-byte quadwords, 8 KiB erase blocks).
@@ -112,7 +152,8 @@ It starts erased (`0xFF`) and keeps its contents across `machine Reset`; the con
 `~/projects/rusty_boiler/rust_ot_wio` (override with `RUST_OT_WIO`) and copies
 each ELF to `output/wio_terminal/<variant>.elf`. Variants: `sim`
 (`boiler_controller --features boiler-simulation,log-uart`), `sim_polling` (+
-`buttons-polling`), `hw` (`log-uart`, real OpenTherm bus), `proxy_sim`, `proxy`.
+`buttons-polling`), `hw` (`log-uart`, real OpenTherm bus), `proxy_sim`, `proxy`, and
+`hw_mfrq`, `proxy_mfrq` (the same with the timer/DMA OpenTherm driver, `ot-mfrq`).
 
 ```
 tools/wio_terminal/build_rust_firmware.sh

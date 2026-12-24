@@ -30,7 +30,10 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `platforms/cpus/atsamd5x/SAMD5_NVMCTRL.cs` | flash controller + flash array model |
 | `platforms/cpus/atsamd5x/SAMD5_PORT.cs` | PORT group model (PINCFG, PMUX, WRCONFIG) |
 | `platforms/cpus/atsamd5x/SAMD5_EIC.cs` | external interrupt controller: edge/level sense, 16 interrupt lines, event outputs |
+| `platforms/boards/wio_terminal_ot_boiler.repl`, `wio_terminal_ot_proxy.repl` | the board plus an emulated OpenTherm boiler (and room thermostat) on the Grove pins |
 | `platforms/cpus/atsamd5x/SAMD5_TC.cs` | timer/counter TC0-7: counting, compare, waveform output, capture |
+| `platforms/cpus/atsamd5x/SAMD5_DMAC.cs`, `SAMD5_EVSYS.cs` | DMA controller, event system |
+| `platforms/cpus/atsamd5x/OpenThermPeer.cs` | the other end of an OpenTherm bus: boiler or thermostat, at pin level |
 | `platforms/cpus/atsamd5x/SAMD5_Stub.cs` | register-file stub used for every block that is not modelled |
 | `platforms/cpus/atsamd5x/SAMD5_SerialWriteTap.cs` | debugging aid: shows SerialUSB output by hooking the firmware's write function |
 | `scripts/pydev/samd5-clocks.py` | makes clock/oscillator status registers report ready; `RCAUSE` = power-on reset |
@@ -66,7 +69,7 @@ export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH   # .NET 10 SDK, insta
 ./renode --disable-xwt --console --plain -e '$bin=@/abs/app.elf; $vtor=0x0; $uartlog=@/tmp/uart.log; i @scripts/single-node/wio_terminal_headless.resc; start'
 
 # Firmware images for the tests
-tools/wio_terminal/build_rust_firmware.sh [sim|sim_polling|hw|proxy_sim|proxy ...]
+tools/wio_terminal/build_rust_firmware.sh [sim|sim_polling|hw|hw_mfrq|proxy_sim|proxy|proxy_mfrq ...]
 tools/wio_terminal/build_cpp_firmware.sh     # default env: wio_jtag_debug
 
 # Tests
@@ -83,7 +86,7 @@ listed in `platforms/boards/wio_terminal.md`. `renode-test` needs the Python pac
 ## What the model can and cannot do
 
 Modelled: Cortex-M4F core, SysTick, 512 KiB flash through NVMCTRL (page/quadword writes,
-block erase, region locks), PORT with pin configuration and peripheral muxing, EIC, TC0-7, the user
+block erase, region locks), PORT with pin configuration and peripheral muxing, EIC, EVSYS, TC0-7, DMAC, the user
 LED, three top buttons and the 5-way switch, SERCOM UARTs.
 
 **Not modelled** — this decides what firmware is worth running here. Unmodelled on-chip blocks
@@ -91,8 +94,8 @@ are `SAMD5_Stub` register files: accesses succeed, ready/sync bits look ready, t
 to each offset is logged as `Not modelled: ...`, and nothing counts, transfers or raises an
 interrupt.
 
-- TCC/RTC timers, EVSYS and DMAC. The OpenTherm bus drivers of both firmwares (timer
-  capture + DMA, EIC → EVSYS routing) therefore cannot run.
+- TCC and RTC timers. (The OpenTherm bus drivers of `rust_ot_wio` do run: TC, DMAC, EIC and EVSYS
+  are modelled. Use the `wio_terminal_ot_*.repl` boards to give them a bus partner.)
 - WDT never fires.
 - USB. The bus never attaches, so USB serial output is silent and `while (!Serial)` hangs.
   Firmware must log on **Serial1 / SERCOM2 UART** (for `rust_ot_wio`, the `log-uart` sink
@@ -108,7 +111,8 @@ boot and clock bring-up, button-driven logic, and firmware built with a simulate
 
 ## Status
 
-Milestones M0 (harness), M1 (PORT), M5 (EIC) and M8 (TC) of the plan are done. M2 (stubs) is in, with these
+Milestones M0 (harness), M1 (PORT), M5 (EIC), M8 (TC), M9 (DMAC), M10 (EVSYS) and
+M11 (OpenTherm bus, Rust firmware) of the plan are done. M2 (stubs) is in, with these
 parts still open:
 
 - The C++ firmware boots with `wio_terminal_cpp.resc` and its SerialUSB log shows through the

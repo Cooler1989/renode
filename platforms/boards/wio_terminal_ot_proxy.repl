@@ -1,0 +1,12 @@
+// Wio Terminal between an OpenTherm boiler (right Grove, see wio_terminal_ot_boiler.repl) and a room thermostat on
+// the left Grove connector: TX PA17, RX PA16, both idle high (inverting adapter).
+using "./wio_terminal_ot_boiler.repl"
+
+thermostat: Miscellaneous.OpenThermPeer @ sysbus
+    isThermostat: true
+    inputIdleHigh: true
+    outputIdleHigh: true
+    0 -> gpioA@16 | eic@0 | tc2@1
+
+gpioA:
+    17 -> thermostat@0
