@@ -10,6 +10,13 @@ tc0:
 sercom0:
     ClockFrequency: 16000000
 
+// 48 MHz, for the UART to the target and the timer that finds its rate
+sercom2:
+    ClockFrequency: 48000000
+
+tc2:
+    frequency: 48000000
+
 // The probe's log, read out of RAM as a debugger does
 rtt: Miscellaneous.RP2040_RTT @ sysbus
     memory: sram0

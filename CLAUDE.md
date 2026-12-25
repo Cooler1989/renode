@@ -66,6 +66,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `tools/wio_terminal/home_assistant.py` | Home Assistant in Docker on 127.0.0.1:8123 for that broker: start, stop, reset, token, entities |
 | `tools/wio_terminal/make_sd_image.sh` | creates an empty card image with a FAT16 partition |
 | `tools/wio_terminal/run_tests.sh` | runs the regression set |
+| `platforms/cpus/atsamd5x/TargetUART.cs`, `platforms/boards/wio_probe_uart.repl` | a target on the UART of that probe: sends a file at its own rate, as characters or as levels on the pin |
 | `platforms/boards/wio_probe.repl`, `wio_probe_dummy.repl`, `scripts/single-node/wio_probe.resc`, `tools/wio_probe/run.sh` | the Wio Terminal as an egs debug probe: board with the probe's clock and a reader for its log, the same with an SWD target; cargo runner. Its tests are in `~/projects/embedded_gdb_server`, `scripts/check-wio.py` |
 | `tools/export-patches.sh` | exports the local commits as `git am` patches |
 

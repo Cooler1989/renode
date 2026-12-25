@@ -1,0 +1,17 @@
+// The Wio Terminal as an egs probe with a target on its UART, PB26 (TX) and PB27 (RX, EXTINT13): sysbus.targetUart sends files. Its rate
+// is LineBaudRate of sercom2, 115200 at first; the receiver loses characters as the chip's does. On its SWD is the target of
+// wio_probe_dummy.repl.
+using "platforms/boards/wio_probe_dummy.repl"
+
+sercom2:
+    LineBaudRate: 115200
+    ReceiveBufferSize: 2
+
+targetUart: Miscellaneous.TargetUART @ sysbus
+    uart: sercom2
+    gpio: gpioB
+    pin: 27
+    function: 2
+    0 -> gpioB@27 | eic@13
+    preinit:
+        include @platforms/cpus/atsamd5x/TargetUART.cs
