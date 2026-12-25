@@ -10,7 +10,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
-FW="${RUST_OT_WIO:-$HOME/projects/rusty_boiler/rust_ot_wio}"
+FW="${RUST_OT_WIO:-$HOME/projects/rusty_boiler_workspace/rust_ot_wio}"
 OUT="$ROOT/output/wio_terminal"
 TARGET_DIR="$FW/target/thumbv7em-none-eabihf"
 

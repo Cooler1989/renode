@@ -11,12 +11,14 @@ Start Probe
     # Virtual time need not keep to real time here
     Execute Command             emulation SetGlobalAdvanceImmediately true
 
-# Of a static variable, by its demangled Rust name
-Address Of
-    [Arguments]                 ${name}
-    ${nm}=                      Run Process  nm -C ${BUILD}/egs-probe.elf | grep -E ' ${name}$' | cut -c1-8  shell=True
-    Should Match Regexp         ${nm.stdout}  ^[0-9a-f]{8}$
-    RETURN                      0x${nm.stdout}
+# Of a counter in the UART's `Port`: the symbol has its address, the debug information the field's place in it
+Address Of Port Field
+    [Arguments]                 ${field}
+    ${found}=                   Run Process
+    ...                         port\=0x$(nm -C ${BUILD}/egs-probe.elf | grep -E ' egs_probe::uart::PORT$' | cut -c1-8) && gdb-multiarch -batch -ex 'set language c++' -ex "output/x (unsigned)&(('egs_app::bridge::Port' *)$port)->${field}" ${BUILD}/egs-probe.elf
+    ...                         shell=True
+    Should Match Regexp         ${found.stdout}  ^0x[0-9a-f]{8}$  ${found.stderr}
+    RETURN                      ${found.stdout}
 
 *** Test Cases ***
 Probe Should Start On Both Cores
@@ -41,8 +43,8 @@ Probe Should Feed Its Watchdog
 Probe Should Take Every Character From The Target
     Start Probe
     Run For                     0.3
-    ${received}=                Address Of  egs_probe::uart::RECEIVED
-    ${dropped}=                 Address Of  egs_probe::uart::DROPPED
+    ${received}=                Address Of Port Field  received
+    ${dropped}=                 Address Of Port Field  dropped
     ${text}=                    Evaluate  'boot: 0123456789 ' * 177
     Execute Command             sysbus.uart1 WriteString "${text}"
     # 3009 characters at 115200 baud take 0.261 s

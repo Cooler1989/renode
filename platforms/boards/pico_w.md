@@ -7,7 +7,6 @@ The firmware runs as released: from the chip's real boot ROM, out of a 2 MB flas
 ## Quick start
 
 ```bash
-export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH
 tools/pico_w/fetch_bootrom.sh                     # once: boot ROM into output/pico_w/
 tools/pico_w/build_firmware.sh                    # egs-boot, egs-probe, ex01, ex02 into output/pico_w/*.elf
 tools/pico_w/run.sh output/pico_w/egs-probe.elf   # start it and show its log; Ctrl-C ends it
@@ -23,7 +22,7 @@ The log is what the firmware writes to RTT, taken out of RAM by the model `rtt` 
 board, with nothing changed there:
 
 ```bash
-export CARGO_TARGET_THUMBV6M_NONE_EABI_RUNNER=~/projects/renode-pico-w/tools/pico_w/run.sh
+export CARGO_TARGET_THUMBV6M_NONE_EABI_RUNNER=~/projects/renode-wio-probe/tools/pico_w/run.sh
 cd ~/projects/embedded_gdb_server/bin/egs-probe && cargo run --release
 ```
 

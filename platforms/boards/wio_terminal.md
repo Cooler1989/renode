@@ -282,7 +282,7 @@ it does not search the network for devices.
 The tools of `rust_ot_wio/tools/ha_sim` talk to the **real** Home Assistant by default. Always give them the local address and token:
 
 ```bash
-cd ~/projects/rusty_boiler/rust_ot_wio
+cd ~/projects/rusty_boiler_workspace/rust_ot_wio
 HA_TOKEN=$(~/projects/renode/tools/wio_terminal/home_assistant.py token) python3 tools/ha_sim/ha_dashboard.py \
     --ha http://127.0.0.1:8123 --token-cmd false --device wio_opentherm_boiler --mqtt-id wio_ot_02524e444501 \
     --url-path boiler-renode --title "Boiler (Renode)"
@@ -339,7 +339,7 @@ tools/wio_terminal/build_cpp_firmware.sh
 ### rust_ot_wio firmware
 
 `tools/wio_terminal/build_rust_firmware.sh [variant...]` builds the firmware in
-`~/projects/rusty_boiler/rust_ot_wio` (override with `RUST_OT_WIO`) and copies
+`~/projects/rusty_boiler_workspace/rust_ot_wio` (override with `RUST_OT_WIO`) and copies
 each ELF to `output/wio_terminal/<variant>.elf`. Variants: `sim`
 (`boiler_controller --features boiler-simulation,log-uart`), `sim_polling` (+
 `buttons-polling`), `sim_sdcard` (+ `log-sdcard`), `hw` (`log-uart`, real OpenTherm bus), `proxy_sim`, `proxy`, and

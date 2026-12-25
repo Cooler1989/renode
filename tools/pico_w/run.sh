@@ -4,7 +4,7 @@
 #   tools/pico_w/run.sh [options] FIRMWARE.elf
 #
 # As cargo's runner, so that `cargo run --release` in embedded_gdb_server uses the emulator:
-#   export CARGO_TARGET_THUMBV6M_NONE_EABI_RUNNER=~/projects/renode-pico-w/tools/pico_w/run.sh
+#   export CARGO_TARGET_THUMBV6M_NONE_EABI_RUNNER=~/projects/renode-wio-probe/tools/pico_w/run.sh
 #
 #   --flash IMAGE   start from this image and keep it: what the firmware writes is there next time (with the firmware put into it).
 #                   Without it, the flash is empty except for the firmware.

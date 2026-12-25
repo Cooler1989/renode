@@ -41,8 +41,8 @@ Should Halt And Reset A Running Program
     Run For                     0.02
     ${before}=                  Target Counter
     Should Be True              ${before} > 0
-    # ex02 resets the target with nRESET at first, and halts it for each part of its stress test
-    Run For                     0.06
+    # ex02 resets the target with nRESET at first, five times in 0.2 s, and halts it for each part of its stress test
+    Run For                     0.22
     ${halted}=                  Execute Command  sysbus.target IsHalted
     Should Be Equal             ${halted.strip()}  True
     ${counter}=                 Target Counter

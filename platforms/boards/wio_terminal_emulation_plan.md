@@ -3,7 +3,7 @@
 Goal: extend the Wio Terminal platform in this Renode checkout until the two firmwares
 run **unmodified**:
 
-- `~/projects/rusty_boiler/rust_ot_wio` (Rust/Embassy, main project), and
+- `~/projects/rusty_boiler_workspace/rust_ot_wio` (Rust/Embassy, main project), and
 - `~/projects/wio-viessmann-open-therm` (C++/Arduino/FreeRTOS, production firmware).
 
 Running both completely "as is" needs an RTL8720 Wi-Fi coprocessor model and a USB device
@@ -49,7 +49,7 @@ the text of M13 below. Nothing is built yet.
    block in the `.repl`. No `./build.sh` is needed. Use `SAMD5_NVMCTRL.cs` and
    `tests/peripherals/SAMD5_NVMCTRL.robot` as the style template for model and test.
 4. Register behaviour comes from the datasheet in
-   `~/projects/rusty_boiler/opentherm_project_spec/samd5x_datasheet/`. Start at
+   `~/projects/opentherm_project_spec/samd5x_datasheet/`. Start at
    `INDEX.md`, look registers up in `REGISTER_INDEX.md`, read only the line range given
    there. **Do not guess register layouts.** Board wiring is in
    `../opentherm_project_spec/wio_terminal_board/`.
@@ -160,7 +160,7 @@ to `$uartlog` with `CreateFileBackend`.
 **M0.3** Document the build commands in `wio_terminal.md`:
 
 ```bash
-cd ~/projects/rusty_boiler/rust_ot_wio
+cd ~/projects/rusty_boiler_workspace/rust_ot_wio
 cargo build --bin boiler_controller --features boiler-simulation,log-uart
 # ELF: target/thumbv7em-none-eabihf/debug/boiler_controller
 ```
@@ -524,7 +524,7 @@ The chip speaks Seeed **eRPC** over UART at 614400 baud (the C++ library:
   (C++) through `emulation CreateUARTHub` or as a direct UART peer (**VERIFY** how
   UART-attached device models are connected in this Renode version; look at an existing
   one, e.g. a GPS/modem model under `Peripherals/`).
-- Frame format and message IDs: `~/projects/rusty_boiler/seeed-erpc-rs/src/`
+- Frame format and message IDs: `~/projects/rusty_boiler_workspace/seeed-erpc-rs/src/`
   (`codec.rs`, `ids.rs`, `system_rpcs.rs`, `wifi_rpcs.rs`, `tcpip_rpcs.rs`) — use it as
   the reference, do not invent the wire format.
 - Step 1: `rpc_system_version` only → Rust `--example wifi_scan` gets past the version

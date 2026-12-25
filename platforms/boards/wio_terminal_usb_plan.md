@@ -1,7 +1,7 @@
 # USB of the Wio Terminal: the model, and W7 of the egs probe
 
-**Status 2026-12-25:** planned and checked against the sources, nothing built. Next step: [U0](#u0--the-worktree-can-run-its-tests).
-**Open, for the owner, before U4:** [the size of the firmware](#the-size-of-the-firmware).
+**Status 2026-12-25:** U0 done. Next step: [U1](#u1--the-device-model).
+**Decided by the owner on 2026-12-25:** the firmware is built with `opt-level = "z"`, [for its size](#the-size-of-the-firmware).
 
 **Goal:** a computer on the emulated Wio Terminal's USB port, and the egs probe's firmware as a CMSIS-DAP probe with serial ports on it.
 This is M13 of `wio_terminal_emulation_plan.md` and W7 of `~/projects/embedded_gdb_server/docs/plan/phases/W-wio-terminal.md`. Both were on
@@ -62,7 +62,7 @@ Measured 2026-12-25 with `egs_app::usb` on a driver without registers, whose ans
 
 **From 208 KB on the firmware reaches into the flash's second bank,** and the CPU can stand still while that is written, in updates and
 settings. The most that fits is 224 KB. So with "s", as now, USB passes the first limit; without the log port, too, once the driver is real.
-**Proposal: "z",** if the wire is not slower for it. Not measured yet: U4 begins with that.
+**Decided: "z".** What it does to the speed of the wire is not measured yet: U4 begins with that.
 
 ## Design
 
@@ -104,17 +104,25 @@ U0 ── U1 ── U2 ── U3 ── U4 ── U5 ── U6          later, o
 
 ### U0 — The worktree can run its tests
 
-Without this nobody sees whether a change breaks the other boards. As found on 2026-12-25:
+Done 2026-12-25. Nothing in the models was changed.
 
-- [ ] `defmt-print` is not installed, and `check-wio.py` stops without it: `cargo install defmt-print`. (1.2.0 works.)
-- [ ] There is no `.venv` here, and the one in `~/projects/renode` is damaged (`robot/output` is missing). Make one from `tests/requirements.txt`.
-- [ ] `output/wio_terminal/` has no firmware. The checkouts have moved: `rust_ot_wio` is in `~/projects/rusty_boiler_workspace/`, the datasheet in
-      `~/projects/opentherm_project_spec/samd5x_datasheet/`. Correct the old paths under `~/projects/rusty_boiler/` in `CLAUDE.md`, the skills, `wio_terminal.md` and
-      `build_rust_firmware.sh`; then build with it and `build_cpp_firmware.sh`.
-- [ ] .NET is the system's (`/usr/bin/dotnet`, 10.0.116); `~/.dotnet` has none. The scripts cope with it, `CLAUDE.md` says otherwise: correct it.
-- [ ] Run `tools/wio_terminal/run_tests.sh`, `tools/pico_w/run_tests.sh` and, in egs, `EGS_RENODE=~/projects/renode-wio-probe scripts/check-wio.py`.
+- [x] `defmt-print` 1.2.0 and a `.venv` from `tests/requirements.txt`. .NET is the system's (10.0.116).
+- [x] The paths of the moved checkouts, in the documents, the skills and `build_rust_firmware.sh`. All firmware images built.
+- [x] `run_tests.sh` of both boards and `check-wio.py`.
 
-**Done when:** all three pass, or what fails without any change is written here.
+| Tests | Result |
+|---|---|
+| `tools/wio_terminal/run_tests.sh` | All pass, but for 3 tests in the two MQTT suites, which are **skipped: this user has no access to Docker** |
+| `tools/pico_w/run_tests.sh` | All pass |
+| egs, `scripts/check-wio.py` | All pass: 173 checks, 10 minutes with other work beside it |
+
+What failed at first, and why:
+
+- **The C++ firmware got no answer from the boiler:** `build_cpp_firmware.sh` took whatever branch was checked out, `ot_mfrq_design`. It takes
+  `rust-bootloader-compat` now. Why the other branch receives nothing here was not looked into.
+- **The SD card test needs `mtools`,** which is not installed (`sudo apt install mtools`). It passed with a copy unpacked in a temporary folder.
+- **Five Pico W tests were older than the firmware** (egs `0589a55`, `9033d39`): `ex02` resets its target five times, `ex01` is bit-banged, the
+  UART's counters are fields of `PORT`. The tests follow now, and the lockfile of `pio-reference`.
 
 ### U1 — The device model
 
@@ -157,7 +165,7 @@ as with the stub, and all tests of U0 pass.
 
 ### U4 — The driver
 
-- [ ] **The size first,** as the owner decided on [the proposal](#the-size-of-the-firmware). For "z": `check-swd` and a round trip over Wi-Fi, "s" and "z" in
+- [ ] **`opt-level = "z"` first** ([decided](#the-size-of-the-firmware)): `check-swd` and a round trip over Wi-Fi, "s" and "z" in
       turns. If the wire is slower, `egs-bitbang` alone keeps "s". Goal: under 208 KB with the finished driver.
 - [ ] `firmware/wio-terminal/src/usb.rs`: `Driver`, `Bus`, `ControlPipe`, `EndpointIn`, `EndpointOut` on the PAC. All four interrupts at `priority::TASKS`.
 - [ ] `src/bin/check-usb.rs`: the device of `egs_app::usb` with an echo instead of the engine.

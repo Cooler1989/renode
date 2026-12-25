@@ -8,6 +8,7 @@ Test Teardown                   Run Keywords  Test Teardown  AND  Remove Pico Fi
 *** Test Cases ***
 JTAG Example Should Start And Read Ones
     Start Pico                  ${BUILD}/ex01.elf
-    Run For                     0.02
+    # Bit-banged, it takes 53 ms
+    Run For                     0.1
     # Nothing is connected, and TDO has a pull-up
-    Log Should Contain          ex01_pio_jtag_tap: starting  = 0xffffffff
+    Log Should Contain          ex01_pio_jtag_tap: starting  no TAP answers

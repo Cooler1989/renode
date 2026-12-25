@@ -20,20 +20,21 @@ Counter Should Be
 *** Test Cases ***
 Should Identify And Reset The Target
     Start Example
-    Run For                     0.041
+    # It resets the target five times, 40 ms each
+    Run For                     0.201
     Log Should Contain          DPIDR \ \ \ = 0x2ba01477  AP0 IDR \ = 0x24770011 \ BASE = 0x41003003  CPUID \ \ \ = 0x410fc241
     ...                         DSU DID \ = 0x60060301 \ SAMD51
     Log Should Contain          line low while asserted: true, high after release: true  (S_RESET_ST true)  nRESET: OK
     # SWCLK idles high, so the core is not trapped in reset
     Log Should Not Contain      CRSTEXT
     ${resets}=                  Execute Command  sysbus.target Resets
-    Should Be Equal As Integers  ${resets.strip()}  1
+    Should Be Equal As Integers  ${resets.strip()}  5
     Counter Should Be           ProtocolErrors  0
     Counter Should Be           Faults  0
 
 Should Pass The Stress Test
     Start Example
-    Run For                     0.05
+    Run For                     0.21
     # A target that is busy now and then: the driver tries again
     Execute Command             sysbus.swd InjectWait 3
     Run For                     0.11

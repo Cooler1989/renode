@@ -8,7 +8,7 @@ description: Add or change a peripheral model of the emulated Wio Terminal (SAM 
 Section 1 of `platforms/boards/wio_terminal_emulation_plan.md` has the rules. The most important ones:
 
 - Never edit `src/`. Copy an upstream model into `platforms/cpus/atsamd5x/` under a new name and change the copy.
-- Registers come from the datasheet in `~/projects/rusty_boiler/opentherm_project_spec/samd5x_datasheet/` (start with `INDEX.md`). Do not
+- Registers come from the datasheet in `~/projects/opentherm_project_spec/samd5x_datasheet/` (start with `INDEX.md`). Do not
   guess. Where working firmware or Microchip's headers contradict it, follow them and say so in a comment.
 - Never throw from a register access: log once, return 0.
 - Do not weaken a check to make it pass, and do not claim that behaviour matches the hardware.

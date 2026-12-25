@@ -21,10 +21,11 @@ Run everything from the repository root. Details: `platforms/boards/wio_terminal
 ## Setup
 
 ```bash
-export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH   # needed in shells that do not read ~/.bashrc
+# .NET: the system's `dotnet`. The tests also need: .venv (below), mtools, defmt-print, access to Docker (MQTT only)
+[ -d .venv ] || (python3 -m venv .venv && .venv/bin/pip install -r tests/requirements.txt)
 [ -f output/bin/Release/Renode.dll ] || ./build.sh          # about 2 minutes
 tools/wio_terminal/build_rust_firmware.sh                   # all variants, or name some: sim hw_mfrq mqtt net_provision
-tools/wio_terminal/build_cpp_firmware.sh                    # committed HEAD only
+tools/wio_terminal/build_cpp_firmware.sh                    # branch rust-bootloader-compat, committed only
 ```
 
 ELFs land in `output/wio_terminal/`. Rebuild after every firmware change: the tests run whatever is there.
@@ -94,7 +95,7 @@ Renode: the monitor's own `sleep` stops the emulation.
 
 ```bash
 tools/wio_terminal/run_tests.sh      # everything, 2 to 4 minutes, 5 suites at once (about 1.2 GB each)
-PATH=$PWD/.venv/bin:$HOME/.dotnet:$PATH ./renode-test tests/platforms/wio_terminal_rust_mqtt.robot   # one suite
+PATH=$PWD/.venv/bin:$PATH ./renode-test tests/platforms/wio_terminal_rust_mqtt.robot   # one suite
 ```
 
 Reports are in `output/wio_terminal/results`. The MQTT suites start their own broker on a free port and are skipped without Docker.
@@ -109,7 +110,9 @@ the behaviour of the Viessmann boiler (the emulated one has a simple thermal mod
 
 | Symptom | Cause |
 |---|---|
-| `dotnet: command not found` | the shell is older than the lines in `~/.bashrc`: `source ~/.bashrc` |
+| `dotnet: command not found` | no .NET 10 SDK, neither the system's nor in `~/.dotnet` |
+| C++: `Capture timeout (edges: 0)`, no boiler | built from another branch, for example `ot_mfrq_design`. Why it receives nothing there is not known |
+| `No such file or directory: 'mtype'` | `mtools` is not installed |
 | No connection after 30 s | broker not running or on another port: `$mqttport=...` before `i`, or `MapPort 1883 <port>` |
 | Firmware does nothing | wrong `$vtor`, or it waits for USB `Serial` |
 | Emulation very slow | a busy loop in the firmware: lower `cpu0 PerformanceInMips` (40 for Wi-Fi, 20 for the C++ firmware) |

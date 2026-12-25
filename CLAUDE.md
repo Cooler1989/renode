@@ -12,10 +12,10 @@ The checkout is here to run and test Wio Terminal firmware without hardware, for
 project that builds OpenTherm heating-control devices (Viessmann gas boiler, Home
 Assistant as the goal):
 
-- `~/projects/rusty_boiler/rust_ot_wio` — Rust/Embassy firmware (main development).
+- `~/projects/rusty_boiler_workspace/rust_ot_wio` — Rust/Embassy firmware (main development).
 - `~/projects/wio-viessmann-open-therm` — C++/Arduino/FreeRTOS firmware (in production use).
 
-The branch `pico-w` (worktree `~/projects/renode-pico-w`) adds a **Raspberry Pi Pico W (RP2040, CYW43439)** for the firmware of a debug
+The branch `pico-w`, merged into this one, adds a **Raspberry Pi Pico W (RP2040, CYW43439)** for the firmware of a debug
 probe, `~/projects/embedded_gdb_server`. It is separate from the Wio Terminal: start with `platforms/boards/pico_w.md`; the plan is in
 `platforms/boards/pico_w_emulation_plan.md`, the models in `platforms/cpus/rp2040/`, the tools in `tools/pico_w/`, and
 `tools/pico_w/run_tests.sh` runs its tests.
@@ -41,7 +41,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `platforms/cpus/atsamd5x/SAMD5_TC.cs` | timer/counter TC0-7: counting, compare, waveform output, capture |
 | `platforms/cpus/atsamd5x/SAMD5_DMAC.cs`, `SAMD5_EVSYS.cs` | DMA controller, event system |
 | `platforms/cpus/atsamd5x/OpenThermPeer.cs` | the other end of an OpenTherm bus: boiler or thermostat, at pin level |
-| `platforms/cpus/atsamd5x/BoilerThermalModel.cs` | burner, heating loop and tank of that boiler (`sysbus.boiler Simulate true`); port of `~/projects/rusty_boiler/boiler_simulation_ot_lib`, keep both the same |
+| `platforms/cpus/atsamd5x/BoilerThermalModel.cs` | burner, heating loop and tank of that boiler (`sysbus.boiler Simulate true`); port of `~/projects/rusty_boiler_workspace/boiler_simulation_ot_lib`, keep both the same |
 | `platforms/cpus/atsamd5x/SAMD5_SERCOM_USART.cs` | SERCOM as UART: four interrupt lines, receive, DMA requests |
 | `platforms/cpus/atsamd5x/SAMD5_WDT.cs`, `SAMD5_RSTC.cs` | watchdog, reset controller (`RCAUSE`) |
 | `platforms/cpus/atsamd5x/SAMD5_SERCOM_SPI.cs` | SERCOM as SPI master with one device: LCD, microSD, header |
@@ -62,7 +62,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `tests/platforms/wio_terminal_cpp*.robot` | C++ firmware: boot, reading the boiler, heating (needs the built ELF) |
 | `tests/platforms/wio_terminal.robot` | smoke test: waits for a line on Serial1 (needs your ELF) |
 | `tools/wio_terminal/build_rust_firmware.sh` | builds the `rust_ot_wio` variants into `output/wio_terminal/<variant>.elf` |
-| `tools/wio_terminal/build_cpp_firmware.sh` | builds the C++ firmware's committed HEAD into `output/wio_terminal/cpp_<env>.elf` |
+| `tools/wio_terminal/build_cpp_firmware.sh` | builds the C++ firmware (branch `rust-bootloader-compat`, or `CPP_REF`) into `output/wio_terminal/cpp_<env>.elf` |
 | `tools/wio_terminal/mqtt_broker.sh` | Mosquitto in Docker on 127.0.0.1: start, watch, pub, stop |
 | `tools/wio_terminal/home_assistant.py` | Home Assistant in Docker on 127.0.0.1:8123 for that broker: start, stop, reset, token, entities |
 | `tools/wio_terminal/make_sd_image.sh` | creates an empty card image with a FAT16 partition |
@@ -103,7 +103,7 @@ What the setup uses while it runs: 127.0.0.1:1883 (broker), 127.0.0.1:8123 (Home
 ## Commands
 
 ```bash
-export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH   # .NET 10 SDK, installed for this user only
+# Needs the .NET 10 SDK: the system's `dotnet`, or one in ~/.dotnet (then: export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH)
 ./build.sh                                   # build Renode into output/ (about 2 minutes, git-ignored)
 
 # Run a firmware image
@@ -115,7 +115,7 @@ export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH   # .NET 10 SDK, insta
 
 # Firmware images for the tests
 tools/wio_terminal/build_rust_firmware.sh [variant ...]   # list in the script, default all
-tools/wio_terminal/build_cpp_firmware.sh     # default env: new_opentherm_env
+tools/wio_terminal/build_cpp_firmware.sh     # default: new_opentherm_env of the branch rust-bootloader-compat
 
 # Tests
 tools/wio_terminal/run_tests.sh              # regression set, suites in parallel (JOBS=5): run after every platform change
@@ -167,7 +167,7 @@ M0 to M12 of the plan are done: both firmwares run with their real OpenTherm dri
 
 ## References
 
-- `~/projects/rusty_boiler/opentherm_project_spec/samd5x_datasheet/` — the SAM D5x
+- `~/projects/opentherm_project_spec/samd5x_datasheet/` — the SAM D5x
   datasheet as Markdown with a register index; use it when extending a peripheral model
   (`INDEX.md` explains how to look registers up by line range).
 - Upstream conventions for the rest of the tree: `CONTRIBUTING.md`, `README.md`.

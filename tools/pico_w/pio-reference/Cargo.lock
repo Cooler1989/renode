@@ -108,6 +108,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "egs-bitbang"
+version = "0.1.0"
+dependencies = [
+ "egs-transport",
+]
+
+[[package]]
 name = "egs-dap"
 version = "0.1.0"
 dependencies = [
@@ -417,6 +424,7 @@ dependencies = [
 name = "pio-swd-sim"
 version = "0.1.0"
 dependencies = [
+ "egs-bitbang",
  "egs-dap",
  "egs-transport",
  "pio",
