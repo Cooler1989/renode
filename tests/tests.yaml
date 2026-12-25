@@ -302,6 +302,7 @@
 - tests/peripherals/SAMD5_SERCOM_USART.robot
 - tests/peripherals/SAMD5_TC.robot
 - tests/peripherals/SAMD5_USB.robot
+- tests/peripherals/SAMD5_USBPort.robot
 - tests/peripherals/SAMD5_WDT.robot
 - tests/peripherals/RP2040_DMA.robot
 - tests/peripherals/RP2040_Flash.robot

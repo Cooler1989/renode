@@ -45,7 +45,8 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `platforms/cpus/atsamd5x/SAMD5_SERCOM_USART.cs` | SERCOM as UART: four interrupt lines, receive, DMA requests |
 | `platforms/cpus/atsamd5x/SAMD5_WDT.cs`, `SAMD5_RSTC.cs` | watchdog, reset controller (`RCAUSE`) |
 | `platforms/cpus/atsamd5x/SAMD5_USB.cs` | USB device controller; single transactions of a computer: `sysbus.usb Setup`, `Out`, `In`; `Errors` |
-| `platforms/cpus/atsamd5x/SAMD5_USBPort.cs`, `platforms/boards/wio_terminal_usb_serial.repl` | its socket, and a computer that opens the serial port: `usb_uart` |
+| `platforms/cpus/atsamd5x/SAMD5_USBPort.cs`, `platforms/boards/wio_terminal_usb_port.repl` | its socket, and a computer for scripts: `sysbus.usbPort Transfer`, `Result` |
+| `platforms/boards/wio_terminal_usb_serial.repl` | a computer that opens the serial port: `usb_uart` |
 | `platforms/cpus/atsamd5x/SAMD5_SERCOM_SPI.cs` | SERCOM as SPI master with one device: LCD, microSD, header |
 | `platforms/cpus/atsamd5x/ILI9341.cs` | the display; `sysbus.sercom7.lcd SaveScreenshot @file.png` |
 | `platforms/cpus/atsamd5x/RTL8720_ERPC.cs` | the Wi-Fi coprocessor's eRPC interface: scan, connect, DHCP, client and server sockets mapped to 127.0.0.1, faults; its times on `wio_terminal_wifi_timing.repl` |
@@ -165,7 +166,7 @@ M0 to M12 of the plan are done: both firmwares run with their real OpenTherm dri
 (and `ot_proxy` with an emulated thermostat). Open:
 
 - M12, Wi-Fi: done for the Rust firmware only, including MQTT with a broker in Docker.
-- M13, USB: works with the C++ firmware and a Rust example (U2); the egs probe's is next. `platforms/boards/wio_terminal_usb_plan.md` says what is next.
+- M13, USB: works with the C++ firmware and a Rust example, and scripts can use it (U3); the egs probe's driver is next, in its repository. `platforms/boards/wio_terminal_usb_plan.md` says what is next.
 - The C++ firmware needs a slower emulated core to run at a usable speed (`$mips` in `wio_terminal_cpp.resc`): its idle
   task never sleeps.
 

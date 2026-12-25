@@ -10,16 +10,26 @@ using Antmicro.Renode.Utilities.Packets;
 
 namespace Antmicro.Renode.Peripherals.USB
 {
-    // The USB socket of the board for Renode's own computers, like USB_UART: from their interface (IUSBDevice, whole transfers) to
-    // the transactions of SAMD5_USB. It is the computer's host controller: it resets the bus when the device attaches, asks for the
-    // size of endpoint 0, keeps address and data toggles, divides transfers into packets, and gives each its time on a full-speed bus.
+    // The USB socket of the board, with the host controller of the computer behind it: whole transfers here, the transactions of SAMD5_USB
+    // there. It resets the bus when the device attaches, asks for the size of endpoint 0, keeps address and data toggles, divides
+    // transfers into packets, and gives each its time on a full-speed bus. A packet that gets a NAK is sent again when the firmware has
+    // made the bank ready.
     //
-    // A packet that gets a NAK is sent again when the firmware has made the bank ready; nothing is lost. A transfer that the device stalls
-    // is logged, and its callback never called, because the computers in Renode cannot take a failure.
+    // Two kinds of computers use it, one at a time:
     //
-    // Data from the device is fetched as soon as an endpoint is connected, and kept until it is read.
+    // - Renode's own, like USB_UART, by IUSBDevice: `usb_uart Register sysbus.usbPort 0`. They cannot take a failure, so that is logged,
+    //   and their callback never called. If the device detaches and comes back, USB_UART does not enumerate it again.
     //
-    // If the device detaches and comes back, the bus is reset, but USB_UART does not enumerate it again.
+    // - A script, by commands of the monitor. All data is in hex:
+    //     Plug, Unplug      the cable
+    //     Connected         the device is there, was reset, and can be asked
+    //     Resets            how many bus resets there were
+    //     Transfer endpoint "setup" "data" length ms
+    //                       begins a transfer and returns its number, from 0 on. Endpoint 0 with the 8 bytes of a request; or data
+    //                       for an OUT endpoint; or an IN endpoint, 0x81 to 0x87, and how much at most. A short packet ends it
+    //     Result number     pending; ok and what came in; stall; silent: no answer at all, for example from an endpoint that is off;
+    //                       timeout: only NAK for `ms` of the board's time; gone: no device, or it went away meanwhile
+    //   What the requests SET_ADDRESS, SET_CONFIGURATION and CLEAR_FEATURE do to address and toggles is done here, too.
     public class SAMD5_USBPort : IUSBDevice
     {
         public SAMD5_USBPort(IMachine machine, SAMD5_USB usb)
@@ -38,21 +48,95 @@ namespace Antmicro.Renode.Peripherals.USB
 
         public IUSBConnection ConnectUSB()
         {
-            isConnected = true;
+            Plug();
+            return new Connection(this);
+        }
+
+        public void Plug()
+        {
+            if(isPlugged)
+            {
+                return;
+            }
+            isPlugged = true;
             usb.Plug();
             if(usb.Attached)
             {
                 Begin();
             }
-            return new Connection(this);
         }
+
+        public void Unplug()
+        {
+            isPlugged = false;
+            Forget();
+            usb.Unplug();
+        }
+
+        public int Transfer(int endpoint, string setup, string data, int length, int ms)
+        {
+            var number = 0;
+            var transfer = new Job
+            {
+                Endpoint = endpoint & 0x7F,
+                IsIn = (endpoint & 0x80) != 0,
+                Setup = setup == "" ? null : Convert.FromHexString(setup),
+                ToDevice = Convert.FromHexString(data),
+                Length = length,
+            };
+            if(transfer.Setup != null)
+            {
+                if(transfer.Setup.Length != 8 || transfer.Endpoint != 0)
+                {
+                    throw new Antmicro.Renode.Exceptions.RecoverableException("A request has 8 bytes and goes to endpoint 0");
+                }
+                transfer.Length = transfer.Setup[6] | (transfer.Setup[7] << 8);
+            }
+            else if(transfer.Endpoint == 0 || transfer.Endpoint >= NumberOfEndpoints)
+            {
+                throw new Antmicro.Renode.Exceptions.RecoverableException("Endpoint 0 needs a request, and there are 7 others");
+            }
+            lock(sync)
+            {
+                number = results.Count;
+                results.Add("pending");
+            }
+            transfer.Done = result =>
+            {
+                lock(sync)
+                {
+                    results[number] = result.ToString().ToLowerInvariant() + (result == Outcome.Ok ? " " + Convert.ToHexString(transfer.Received.ToArray()) : "");
+                }
+            };
+            if(!Connected)
+            {
+                transfer.Done(Outcome.Gone);
+                return number;
+            }
+            Submit(transfer);
+            Schedule((ulong)ms * 1000, () => End(transfer, Outcome.Timeout));
+            return number;
+        }
+
+        public string Result(int number)
+        {
+            lock(sync)
+            {
+                return number >= 0 && number < results.Count ? results[number].TrimEnd() : "no such transfer";
+            }
+        }
+
+        // False until the bus was reset and the size of endpoint 0 is known
+        public bool Connected { get; private set; }
+
+        public uint Resets { get; private set; }
 
         public byte Address { get; private set; }
 
         private void AttachedChanged(bool isAttached)
         {
             Forget();
-            if(isAttached && isConnected)
+            if(isAttached && isPlugged)
             {
                 Begin();
             }
@@ -60,18 +144,28 @@ namespace Antmicro.Renode.Peripherals.USB
 
         private void Forget()
         {
+            Job[] lost;
             lock(sync)
             {
                 generation++;
-                isReady = false;
+                Connected = false;
                 Address = 0;
                 controlSize = 8;
                 waiting.Clear();
-                transfers.Clear();
+                lost = queues.Values.SelectMany(x => x).ToArray();
+                queues.Clear();
+                foreach(var transfer in lost)
+                {
+                    transfer.IsDone = true;
+                }
                 foreach(var pipe in pipes)
                 {
                     pipe.Forget();
                 }
+            }
+            foreach(var transfer in lost)
+            {
+                transfer.Done(Outcome.Gone);
             }
         }
 
@@ -80,35 +174,158 @@ namespace Antmicro.Renode.Peripherals.USB
             Schedule(ResetTime, () =>
             {
                 usb.BusReset();
+                Resets++;
                 // Its first 8 bytes: the last one is the size of endpoint 0
-                Schedule(RecoveryTime, () => Control(new byte[] { 0x80, 6, 0, 1, 0, 0, 8, 0 }, null, descriptor =>
+                var descriptor = new Job { Setup = new byte[] { 0x80, 6, 0, 1, 0, 0, 8, 0 }, Length = 8 };
+                descriptor.Done = result =>
                 {
-                    controlSize = descriptor[7];
-                    isReady = true;
+                    if(result != Outcome.Ok || descriptor.Received.Count < 8)
+                    {
+                        this.Log(LogLevel.Warning, "The device does not give its descriptor: {0}", result);
+                        return;
+                    }
+                    controlSize = descriptor.Received[7];
+                    Connected = true;
                     this.Log(LogLevel.Debug, "Connected, endpoint 0 has {0} bytes", controlSize);
-                }));
+                };
+                Schedule(RecoveryTime, () => Submit(descriptor));
             });
         }
 
-        // Control transfers, one after the other
+        // Transfers: one at a time for each endpoint and direction, control transfers use both of endpoint 0
 
-        private void Control(byte[] setup, byte[] toDevice, Action<byte[]> done)
+        private void Submit(Job transfer)
         {
-            var transfer = new Transfer { Setup = setup, ToDevice = toDevice ?? new byte[0], Done = done };
             lock(sync)
             {
-                transfers.Enqueue(transfer);
-                if(transfers.Count > 1)
+                if(!queues.TryGetValue(transfer.Key, out var queue))
+                {
+                    queue = new Queue<Job>();
+                    queues[transfer.Key] = queue;
+                }
+                queue.Enqueue(transfer);
+                if(queue.Count > 1)
                 {
                     return;
                 }
             }
-            Schedule(1, () => SendSetup(transfer));
+            Schedule(1, () => Start(transfer));
         }
 
-        private void SendSetup(Transfer transfer)
+        private void Start(Job transfer)
         {
-            Transact(0, false, () => usb.SetupTransaction(Address, 0, transfer.Setup), transfer.Setup.Length, answer =>
+            if(transfer.Setup != null)
+            {
+                SendSetup(transfer);
+            }
+            else if(transfer.IsIn)
+            {
+                Receive(transfer);
+            }
+            else
+            {
+                Send(transfer);
+            }
+        }
+
+        private void End(Job transfer, Outcome result)
+        {
+            Job next = null;
+            lock(sync)
+            {
+                if(transfer.IsDone)
+                {
+                    return;
+                }
+                transfer.IsDone = true;
+                var queue = queues[transfer.Key];
+                if(queue.Peek() == transfer)
+                {
+                    // Also what waits for a bank
+                    foreach(var key in waiting.Where(x => x.Value.Transfer == transfer).Select(x => x.Key).ToArray())
+                    {
+                        waiting.Remove(key);
+                    }
+                    queue.Dequeue();
+                    queue.TryPeek(out next);
+                }
+                else
+                {
+                    queues[transfer.Key] = new Queue<Job>(queue.Where(x => x != transfer));
+                }
+            }
+            if(result == Outcome.Ok && transfer.Setup != null)
+            {
+                Follow(transfer);
+            }
+            transfer.Done(result);
+            if(next != null)
+            {
+                Schedule(1, () => Start(next));
+            }
+        }
+
+        // What a request that was accepted changes on this side
+        private void Follow(Job transfer)
+        {
+            var setup = transfer.Setup;
+            switch((setup[0] << 8) | setup[1])
+            {
+                case SetAddressRequest:
+                    Address = setup[2];
+                    break;
+                case SetConfigurationRequest:
+                    foreach(var pipe in pipes)
+                    {
+                        pipe.ToggleIn = pipe.ToggleOut = 0;
+                    }
+                    break;
+                case ClearEndpointFeatureRequest:
+                    var halted = pipes[setup[4] & 0x7];
+                    if((setup[4] & 0x80) != 0)
+                    {
+                        halted.ToggleIn = 0;
+                    }
+                    else
+                    {
+                        halted.ToggleOut = 0;
+                    }
+                    break;
+                case GetDescriptorRequest:
+                    if(setup[3] == ConfigurationDescriptor)
+                    {
+                        ReadPacketSizes(transfer.Received);
+                    }
+                    break;
+            }
+        }
+
+        private void ReadPacketSizes(List<byte> descriptors)
+        {
+            for(var i = 0; i + 6 < descriptors.Count && descriptors[i] != 0; i += descriptors[i])
+            {
+                if(descriptors[i + 1] != EndpointDescriptor)
+                {
+                    continue;
+                }
+                var pipe = pipes[descriptors[i + 2] & 0x7];
+                var size = descriptors[i + 4] | (descriptors[i + 5] << 8);
+                if((descriptors[i + 2] & 0x80) != 0)
+                {
+                    pipe.SizeIn = size;
+                }
+                else
+                {
+                    pipe.SizeOut = size;
+                }
+            }
+        }
+
+        // Control transfers
+
+        private void SendSetup(Job transfer)
+        {
+            Transact(transfer, false, transfer.Setup.Length, () => usb.SetupTransaction(Address, 0, transfer.Setup), answer =>
             {
                 if(answer != UsbAnswer.Ack)
                 {
@@ -118,156 +335,149 @@ namespace Antmicro.Renode.Peripherals.USB
                         Schedule(FrameTime, () => SendSetup(transfer));
                         return;
                     }
-                    Fail(transfer, answer);
+                    End(transfer, Outcome.Silent);
+                    return;
                 }
-                else if((transfer.Setup[0] & 0x80) != 0 && transfer.Length != 0)
+                // The data stage begins with DATA1, and the status stage is one
+                pipes[0].ToggleIn = pipes[0].ToggleOut = 1;
+                if((transfer.Setup[0] & 0x80) != 0 && transfer.Length != 0)
                 {
-                    ReceiveData(transfer);
+                    Receive(transfer);
+                }
+                else if(transfer.ToDevice.Length != 0)
+                {
+                    Send(transfer);
                 }
                 else
                 {
-                    SendData(transfer, 0);
+                    ReceiveStatus(transfer);
                 }
             });
         }
 
-        private void ReceiveData(Transfer transfer)
+        private void ReceiveStatus(Job transfer)
         {
-            Receive(0, transfer, (answer, data) =>
+            pipes[0].ToggleIn = 1;
+            ReceivePacket(transfer, (answer, data) =>
+            {
+                if(answer == UsbAnswer.Ack && data.Length != 0)
+                {
+                    usb.Error("Request {0}: {1} bytes in the status stage", Convert.ToHexString(transfer.Setup), data.Length);
+                }
+                End(transfer, OutcomeOf(answer));
+            });
+        }
+
+        private void SendStatus(Job transfer)
+        {
+            pipes[0].ToggleOut = 1;
+            SendPacket(transfer, new byte[0], answer => End(transfer, OutcomeOf(answer)));
+        }
+
+        // Data, in a control transfer or without one
+
+        private void Receive(Job transfer)
+        {
+            ReceivePacket(transfer, (answer, data) =>
             {
                 if(answer != UsbAnswer.Ack)
                 {
-                    Fail(transfer, answer);
+                    End(transfer, OutcomeOf(answer));
                     return;
                 }
                 transfer.Received.AddRange(data);
-                if(data.Length == controlSize && transfer.Received.Count < transfer.Length)
+                if(data.Length == (transfer.Setup != null ? controlSize : pipes[transfer.Endpoint].SizeIn) && transfer.Received.Count < transfer.Length)
                 {
-                    ReceiveData(transfer);
-                    return;
+                    Receive(transfer);
                 }
-                Transact(0, false, () => usb.OutTransaction(Address, 0, 1, new byte[0]), 0, status => Finish(transfer, status));
+                else if(transfer.Received.Count > transfer.Length)
+                {
+                    usb.Error("Endpoint {0} IN: {1} bytes, but only {2} were asked for", transfer.Endpoint, transfer.Received.Count, transfer.Length);
+                    End(transfer, Outcome.Ok);
+                }
+                else if(transfer.Setup != null)
+                {
+                    SendStatus(transfer);
+                }
+                else
+                {
+                    End(transfer, Outcome.Ok);
+                }
             });
         }
 
-        private void SendData(Transfer transfer, int position)
+        private void Send(Job transfer)
         {
-            if(position >= transfer.ToDevice.Length)
-            {
-                transfer.Toggle = 1;
-                Receive(0, transfer, (answer, data) => Finish(transfer, answer));
-                return;
-            }
-            var packet = transfer.ToDevice.Skip(position).Take(controlSize).ToArray();
-            Transact(0, false, () => usb.OutTransaction(Address, 0, transfer.Toggle, packet), packet.Length, answer =>
+            var packet = transfer.ToDevice.Skip(transfer.Sent).Take(transfer.Setup != null ? controlSize : pipes[transfer.Endpoint].SizeOut).ToArray();
+            SendPacket(transfer, packet, answer =>
             {
                 if(answer != UsbAnswer.Ack)
                 {
-                    Fail(transfer, answer);
+                    End(transfer, OutcomeOf(answer));
                     return;
                 }
-                transfer.Toggle ^= 1;
-                SendData(transfer, position + packet.Length);
+                transfer.Sent += packet.Length;
+                if(transfer.Sent < transfer.ToDevice.Length)
+                {
+                    Send(transfer);
+                }
+                else if(transfer.Setup != null)
+                {
+                    ReceiveStatus(transfer);
+                }
+                else
+                {
+                    End(transfer, Outcome.Ok);
+                }
             });
         }
 
-        private void Finish(Transfer transfer, UsbAnswer status)
-        {
-            if(status != UsbAnswer.Ack)
-            {
-                Fail(transfer, status);
-                return;
-            }
-            var received = transfer.Received.ToArray();
-            switch(transfer.Request)
-            {
-                case SetAddressRequest:
-                    Address = transfer.Setup[2];
-                    break;
-                case SetConfigurationRequest:
-                    foreach(var pipe in pipes)
-                    {
-                        pipe.ResetToggles();
-                    }
-                    break;
-                case GetDescriptorRequest:
-                    if(transfer.Setup[3] == ConfigurationDescriptor)
-                    {
-                        ReadPacketSizes(received);
-                    }
-                    break;
-            }
-            Next();
-            transfer.Done(received);
-        }
+        // Packets
 
-        private void Fail(Transfer transfer, UsbAnswer answer)
+        private void SendPacket(Job transfer, byte[] packet, Action<UsbAnswer> then)
         {
-            this.Log(LogLevel.Warning, "Request {0}: {1}", BitConverter.ToString(transfer.Setup), answer == UsbAnswer.None ? "no answer" : "refused (STALL)");
-            Next();
-        }
-
-        private void Next()
-        {
-            Transfer transfer;
-            lock(sync)
+            var pipe = pipes[transfer.Endpoint];
+            Transact(transfer, false, packet.Length, () =>
             {
-                if(transfers.Count > 0)
-                {
-                    transfers.Dequeue();
-                }
-                if(transfers.Count == 0)
-                {
-                    return;
-                }
-                transfer = transfers.Peek();
-            }
-            Schedule(1, () => SendSetup(transfer));
-        }
-
-        private void ReadPacketSizes(byte[] descriptors)
-        {
-            for(var i = 0; i + 6 < descriptors.Length && descriptors[i] != 0; i += descriptors[i])
-            {
-                if(descriptors[i + 1] == EndpointDescriptor && (descriptors[i + 2] & 0x80) == 0)
-                {
-                    pipes[descriptors[i + 2] & 0x7].PacketSize = descriptors[i + 4] | (descriptors[i + 5] << 8);
-                }
-            }
-        }
-
-        // Transactions
-
-        // `holder` has the toggle that the packet should have
-        private void Receive(int endpoint, IToggle holder, Action<UsbAnswer, byte[]> then)
-        {
-            var data = new byte[0];
-            Transact(endpoint, true, () =>
-            {
-                var answer = usb.InTransaction(Address, endpoint, out var found, out data);
+                var answer = usb.OutTransaction(Address, transfer.Endpoint, pipe.ToggleOut, packet);
                 if(answer == UsbAnswer.Ack)
                 {
-                    if(found != holder.ToggleIn)
-                    {
-                        usb.Error("Endpoint {0} IN: the toggle is {1}, but expected is {2}", endpoint, found, holder.ToggleIn);
-                    }
-                    holder.ToggleIn = found ^ 1;
+                    pipe.ToggleOut ^= 1;
                 }
                 return answer;
-            }, 0, answer => then(answer, data), () => data.Length);
+            }, then);
         }
 
-        // Until there is another answer than NAK
-        private void Transact(int endpoint, bool isIn, Func<UsbAnswer> transaction, int length, Action<UsbAnswer> then, Func<int> received = null)
+        private void ReceivePacket(Job transfer, Action<UsbAnswer, byte[]> then)
         {
-            var attempt = new Attempt();
-            Action run = null;
-            run = () =>
+            var pipe = pipes[transfer.Endpoint];
+            var data = new byte[0];
+            Transact(transfer, true, 0, () =>
+            {
+                var answer = usb.InTransaction(Address, transfer.Endpoint, out var toggle, out data);
+                if(answer == UsbAnswer.Ack)
+                {
+                    if(toggle != pipe.ToggleIn)
+                    {
+                        usb.Error("Endpoint {0} IN: the toggle is {1}, but expected is {2}", transfer.Endpoint, toggle, pipe.ToggleIn);
+                    }
+                    pipe.ToggleIn = toggle ^ 1;
+                }
+                return answer;
+            }, answer => then(answer, data), () => data.Length);
+        }
+
+        // Until there is another answer than NAK, or the transfer has ended
+        private void Transact(Job transfer, bool isIn, int length, Func<UsbAnswer> transaction, Action<UsbAnswer> then, Func<int> received = null)
+        {
+            var key = Tuple.Create(transfer.Endpoint, isIn);
+            var attempt = new Attempt { Transfer = transfer };
+            attempt.Run = () =>
             {
                 TimeInterval wait;
                 lock(sync)
                 {
-                    if(attempt.IsDone)
+                    if(attempt.IsDone || transfer.IsDone)
                     {
                         return;
                     }
@@ -276,13 +486,12 @@ namespace Antmicro.Renode.Peripherals.USB
                     if(wait == TimeInterval.Empty)
                     {
                         // Before the transaction, so that no change after it is missed
-                        attempt.Again = run;
-                        waiting[Tuple.Create(endpoint, isIn)] = attempt;
+                        waiting[key] = attempt;
                     }
                 }
                 if(wait != TimeInterval.Empty)
                 {
-                    Schedule((ulong)Math.Ceiling(wait.TotalMicroseconds) + 1, run);
+                    Schedule((ulong)Math.Ceiling(wait.TotalMicroseconds) + 1, attempt.Run);
                     return;
                 }
                 var answer = transaction();
@@ -295,11 +504,17 @@ namespace Antmicro.Renode.Peripherals.USB
                         return;
                     }
                     attempt.IsDone = true;
-                    waiting.Remove(Tuple.Create(endpoint, isIn));
+                    waiting.Remove(key);
                 }
-                Schedule(time, () => then(answer));
+                Schedule(time, () =>
+                {
+                    if(!transfer.IsDone)
+                    {
+                        then(answer);
+                    }
+                });
             };
-            run();
+            attempt.Run();
         }
 
         private void BankReady(int endpoint, bool isIn)
@@ -307,21 +522,20 @@ namespace Antmicro.Renode.Peripherals.USB
             Attempt attempt;
             lock(sync)
             {
-                if(!waiting.TryGetValue(Tuple.Create(endpoint, isIn), out attempt))
+                if(!waiting.Remove(Tuple.Create(endpoint, isIn), out attempt))
                 {
                     return;
                 }
-                waiting.Remove(Tuple.Create(endpoint, isIn));
             }
             // Not from within the register access
-            Schedule(1, attempt.Again);
+            Schedule(1, attempt.Run);
         }
 
         // Dropped if the device has gone in the meantime
         private void Schedule(ulong microseconds, Action action)
         {
             var begun = generation;
-            machine.ScheduleAction(TimeInterval.FromMicroseconds(microseconds), _ =>
+            machine.ScheduleAction(TimeInterval.FromMicroseconds(Math.Max(1, microseconds)), _ =>
             {
                 if(begun == generation)
                 {
@@ -330,14 +544,18 @@ namespace Antmicro.Renode.Peripherals.USB
             }, "USB");
         }
 
+        private static Outcome OutcomeOf(UsbAnswer answer)
+        {
+            return answer == UsbAnswer.Ack ? Outcome.Ok : answer == UsbAnswer.Stall ? Outcome.Stall : Outcome.Silent;
+        }
+
         // Token, data packet with PID and CRC, handshake, and the gaps between them: 19 packets of 64 bytes in a frame
         private static ulong PacketTime(int length)
         {
             return (ulong)Math.Ceiling((length + 13) * 8 / 12.0);
         }
 
-        private bool isConnected;
-        private bool isReady;
+        private bool isPlugged;
         // Changes when the device goes or comes
         private int generation;
         private int controlSize = 8;
@@ -346,7 +564,9 @@ namespace Antmicro.Renode.Peripherals.USB
         private readonly IMachine machine;
         private readonly SAMD5_USB usb;
         private readonly Pipe[] pipes;
-        private readonly Queue<Transfer> transfers = new Queue<Transfer>();
+        private readonly List<string> results = new List<string>();
+        private readonly Dictionary<Tuple<int, bool>, Queue<Job>> queues = new Dictionary<Tuple<int, bool>, Queue<Job>>();
+        // For a bank that is not ready
         private readonly Dictionary<Tuple<int, bool>, Attempt> waiting = new Dictionary<Tuple<int, bool>, Attempt>();
         private readonly object sync = new object();
 
@@ -356,15 +576,45 @@ namespace Antmicro.Renode.Peripherals.USB
         private const ulong RecoveryTime = 10000;
         private const ulong FrameTime = 1000;
         // bmRequestType and bRequest
+        private const int ClearEndpointFeatureRequest = 0x0201;
         private const int SetAddressRequest = 0x0005;
         private const int SetConfigurationRequest = 0x0009;
         private const int GetDescriptorRequest = 0x8006;
         private const int ConfigurationDescriptor = 2;
         private const int EndpointDescriptor = 5;
 
-        private interface IToggle
+        private enum Outcome
         {
-            int ToggleIn { get; set; }
+            Ok,
+            Stall,
+            Silent,
+            Timeout,
+            Gone,
+        }
+
+        private class Attempt
+        {
+            public Action Run;
+            public Job Transfer;
+            public bool IsDone;
+        }
+
+        private class Job
+        {
+            public Tuple<int, bool> Key => Tuple.Create(Endpoint, IsIn);
+
+            public int Endpoint;
+            public bool IsIn;
+            // Null if it is no control transfer
+            public byte[] Setup;
+            public byte[] ToDevice = new byte[0];
+            public int Length;
+            public Action<Outcome> Done;
+
+            public int Attempts;
+            public int Sent;
+            public bool IsDone;
+            public readonly List<byte> Received = new List<byte>();
         }
 
         // Not the port itself: Renode disposes of a machine's peripherals when there is no bus any more
@@ -377,20 +627,19 @@ namespace Antmicro.Renode.Peripherals.USB
 
             public void Dispose()
             {
-                port.isConnected = false;
-                port.Forget();
-                port.usb.Unplug();
+                port.Unplug();
             }
 
-            // Null until the bus was reset and the size of endpoint 0 is known: the computer tries again
+            // Null if there is no device yet: the computer tries again
             public IUSBPipeSetup ConnectEndpointSetup(byte endpoint)
             {
-                return port.isReady && endpoint == 0 ? port.pipes[0] : null;
+                return port.Connected && endpoint == 0 ? port.pipes[0] : null;
             }
 
+            // Data is fetched from now on, and kept until it is read
             public IUSBPipeRead ConnectEndpointRead(byte endpoint)
             {
-                if(!port.isReady || endpoint == 0 || endpoint >= NumberOfEndpoints)
+                if(!port.Connected || endpoint == 0 || endpoint >= NumberOfEndpoints)
                 {
                     return null;
                 }
@@ -400,36 +649,14 @@ namespace Antmicro.Renode.Peripherals.USB
 
             public IUSBPipeWrite ConnectEndpointWrite(byte endpoint)
             {
-                return port.isReady && endpoint != 0 && endpoint < NumberOfEndpoints ? port.pipes[endpoint] : null;
+                return port.Connected && endpoint != 0 && endpoint < NumberOfEndpoints ? port.pipes[endpoint] : null;
             }
 
             private readonly SAMD5_USBPort port;
         }
 
-        private class Attempt
-        {
-            public Action Again;
-            public bool IsDone;
-        }
-
-        private class Transfer : IToggle
-        {
-            public int ToggleIn { get { return Toggle; } set { Toggle = value; } }
-
-            public int Length => Setup[6] | (Setup[7] << 8);
-
-            public int Request => (Setup[0] << 8) | Setup[1];
-
-            public byte[] Setup;
-            public byte[] ToDevice;
-            public Action<byte[]> Done;
-            public int Attempts;
-            // The data stage begins with DATA1
-            public int Toggle = 1;
-            public readonly List<byte> Received = new List<byte>();
-        }
-
-        private class Pipe : IUSBPipeSetup, IToggle
+        // An endpoint, for the port its state, for Renode's computers what they read and write
+        private class Pipe : IUSBPipeSetup
         {
             public Pipe(SAMD5_USBPort port, int number)
             {
@@ -439,12 +666,12 @@ namespace Antmicro.Renode.Peripherals.USB
 
             public void SetupRead(SetupPacket packet, Action<byte[]> onRead)
             {
-                port.Control(Packet.Encode(packet), null, onRead);
+                Request(packet, null, onRead);
             }
 
             public void SetupWrite(SetupPacket packet, byte[] data, Action onDone)
             {
-                port.Control(Packet.Encode(packet), data, _ => onDone());
+                Request(packet, data, _ => onDone());
             }
 
             public void SetupPacketWrite(SetupPacket packet)
@@ -454,22 +681,12 @@ namespace Antmicro.Renode.Peripherals.USB
 
             public void Write(byte[] data)
             {
-                lock(toDevice)
+                port.Submit(new Job
                 {
-                    var position = 0;
-                    do
-                    {
-                        toDevice.Enqueue(data.Skip(position).Take(PacketSize).ToArray());
-                        position += PacketSize;
-                    }
-                    while(position < data.Length);
-                    if(isWriting)
-                    {
-                        return;
-                    }
-                    isWriting = true;
-                }
-                port.Schedule(1, WriteNext);
+                    Endpoint = number,
+                    ToDevice = data,
+                    Done = result => LogFailure("OUT", result),
+                });
             }
 
             public bool TryRead(out byte[] data)
@@ -487,88 +704,77 @@ namespace Antmicro.Renode.Peripherals.USB
                     return;
                 }
                 isReading = true;
-                port.Schedule(1, ReadNext);
-            }
-
-            public void ResetToggles()
-            {
-                ToggleIn = 0;
-                toggleOut = 0;
+                ReadNext();
             }
 
             public void Forget()
             {
-                ResetToggles();
+                ToggleIn = 0;
+                ToggleOut = 0;
+                SizeIn = 64;
+                SizeOut = 64;
                 isReading = false;
-                isWriting = false;
-                PacketSize = 64;
-                lock(toDevice)
-                {
-                    toDevice.Clear();
-                }
             }
 
             public event Action NewPacket;
 
+            // Of the next packet
             public int ToggleIn { get; set; }
 
-            public int PacketSize { get; set; } = 64;
+            public int ToggleOut { get; set; }
+
+            // The largest packet
+            public int SizeIn { get; set; } = 64;
+
+            public int SizeOut { get; set; } = 64;
+
+            private void Request(SetupPacket packet, byte[] data, Action<byte[]> done)
+            {
+                var transfer = new Job { Setup = Packet.Encode(packet), ToDevice = data ?? new byte[0], Length = packet.Count };
+                transfer.Done = result =>
+                {
+                    if(result == Outcome.Ok)
+                    {
+                        done(transfer.Received.ToArray());
+                    }
+                    LogFailure(Convert.ToHexString(transfer.Setup), result);
+                };
+                port.Submit(transfer);
+            }
 
             private void ReadNext()
             {
-                port.Receive(number, this, (answer, data) =>
+                var transfer = new Job { Endpoint = number, IsIn = true, Length = SizeIn };
+                transfer.Done = result =>
                 {
-                    if(answer != UsbAnswer.Ack)
+                    if(result != Outcome.Ok)
                     {
                         isReading = false;
-                        port.Log(LogLevel.Warning, "Endpoint {0} IN: {1}", number, answer == UsbAnswer.None ? "no answer" : "STALL");
+                        LogFailure("IN", result);
                         return;
                     }
                     lock(fromDevice)
                     {
-                        fromDevice.Enqueue(data);
+                        fromDevice.Enqueue(transfer.Received.ToArray());
                     }
                     NewPacket?.Invoke();
                     ReadNext();
-                });
+                };
+                port.Submit(transfer);
             }
 
-            private void WriteNext()
+            private void LogFailure(string what, Outcome result)
             {
-                byte[] packet;
-                lock(toDevice)
+                if(result != Outcome.Ok)
                 {
-                    if(!toDevice.TryPeek(out packet))
-                    {
-                        isWriting = false;
-                        return;
-                    }
+                    port.Log(LogLevel.Warning, "Endpoint {0} {1}: {2}", number, what, result);
                 }
-                port.Transact(number, false, () => port.usb.OutTransaction(port.Address, number, toggleOut, packet), packet.Length, answer =>
-                {
-                    lock(toDevice)
-                    {
-                        toDevice.TryDequeue(out _);
-                    }
-                    if(answer == UsbAnswer.Ack)
-                    {
-                        toggleOut ^= 1;
-                    }
-                    else
-                    {
-                        port.Log(LogLevel.Warning, "Endpoint {0} OUT: {1}, {2} bytes lost", number, answer == UsbAnswer.None ? "no answer" : "STALL", packet.Length);
-                    }
-                    WriteNext();
-                });
             }
 
-            private int toggleOut;
             private bool isReading;
-            private bool isWriting;
 
             private readonly SAMD5_USBPort port;
             private readonly int number;
-            private readonly Queue<byte[]> toDevice = new Queue<byte[]>();
             private readonly Queue<byte[]> fromDevice = new Queue<byte[]>();
         }
     }

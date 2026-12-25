@@ -2,9 +2,6 @@
 //   machine LoadPlatformDescription @platforms/boards/wio_terminal_usb_serial.repl
 //   usb_uart Register sysbus.usbPort 0
 // The second line plugs it in. One second later it looks for the device, and after another one opens the port.
-usbPort: USB.SAMD5_USBPort @ sysbus
-    usb: usb
-    preinit:
-        include @platforms/cpus/atsamd5x/SAMD5_USBPort.cs
+using "./wio_terminal_usb_port.repl"
 
 usb_uart: USB.USB_UART @ sysbus

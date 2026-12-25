@@ -1,0 +1,7 @@
+// The USB socket, for a computer that is a script (the commands are in SAMD5_USBPort.cs). Loaded after any of the board's files:
+//   machine LoadPlatformDescription @platforms/boards/wio_terminal_usb_port.repl
+//   sysbus.usbPort Plug
+usbPort: USB.SAMD5_USBPort @ sysbus
+    usb: usb
+    preinit:
+        include @platforms/cpus/atsamd5x/SAMD5_USBPort.cs

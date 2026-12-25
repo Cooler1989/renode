@@ -1,6 +1,6 @@
 # USB of the Wio Terminal: the model, and W7 of the egs probe
 
-**Status 2026-12-25:** U0 to U2 done. Next step: [U3](#u3--a-computer-for-the-scenarios).
+**Status 2026-12-25:** U0 to U3 done. Next step: [U4](#u4--the-driver), in egs.
 **Decided by the owner on 2026-12-25:** the firmware is built with `opt-level = "z"`, [for its size](#the-size-of-the-firmware).
 
 **Goal:** a computer on the emulated Wio Terminal's USB port, and the egs probe's firmware as a CMSIS-DAP probe with serial ports on it.
@@ -67,27 +67,26 @@ settings. The most that fits is 224 KB. So with "s", as now, USB passes the firs
 ## Design
 
 ```
- usb: SAMD5_USB                              one of the two:
- ┌───────────────────────────────┐          ┌─ usb_uart: USB_UART (upstream) ── terminal tester
- │ registers, 4 interrupt lines  │─ adapter ┘    for known firmware, U2
- │ descriptors and data in RAM   │
- │ bus side: reset, SETUP, IN,   │──────────── usbHost: SAMD5_USBTestHost ── monitor ── check-wio.py
- │ OUT → ACK, NAK, STALL, none   │                 for the probe, U3 on
- └───────────────────────────────┘
+ usb: SAMD5_USB                       usbPort: SAMD5_USBPort
+ ┌───────────────────────────────┐    ┌──────────────────────────┐   one of the two:
+ │ registers, 4 interrupt lines  │    │ the computer's side:     │ ┌─ usb_uart: USB_UART (upstream) ── terminal tester
+ │ descriptors and data in RAM   │    │ address, toggles,        ├─┘    for known firmware, U2
+ │ bus side: reset, SETUP, IN,   ├────┤ packets, NAK, time       ├─┐
+ │ OUT → ACK, NAK, STALL, none   │    │ whole transfers          │ └─ Transfer, Result ── monitor ── check-wio.py
+ └───────────────────────────────┘    └──────────────────────────┘      for the probe, U3 on
 ```
 
 - **The bus side of the model is transactions, as on the wire:** each with address, endpoint and data toggle; the answer is ACK, NAK, STALL or
   none. The rules of the datasheet (38.6.2.6 to 38.6.2.9) are there, once. After a NAK the computer waits for an event "bank ready"
   instead of asking again and again.
-- **The adapter** (`IUSBConnection`, `IUSBPipe*`) is thin, on top of that. It keeps packets that got a NAK and sends them again.
-- **The test host is a peripheral with commands for the monitor.** No socket, and time is only the board's: the same as `Board.dap()`
-  in `check-wio.py` does with the link in RAM.
+- **The socket is one peripheral for both kinds of computers.** For Renode's own it is an `IUSBDevice`; for scripts it has commands for the monitor. No socket of this PC, and time is only
+  the board's: the same as `Board.dap()` in `check-wio.py` does with the link in RAM.
 
   | Command | |
   |---------|--|
-  | `Transfer endpoint setup out length ms` | Bytes in hex. Queues a control or bulk transfer, returns its number |
-  | `Result number` | `pending`, `ok <hex>`, `stall`, `timeout` (NAK until then), `silent` (no answer at all) |
-  | `Plug`, `Unplug`, `Attached`, `Resets` | The cable; does the device pull up; how many resets so far |
+  | `Transfer endpoint setup data length ms` | Bytes in hex. Begins a control, bulk or interrupt transfer, returns its number |
+  | `Result number` | `pending`, `ok <hex>`, `stall`, `timeout` (NAK until then), `silent` (no answer at all), `gone` (no device) |
+  | `Plug`, `Unplug`, `Connected`, `Resets` | The cable; is there a device that was reset; how many resets so far |
 
   It resets the bus when the device attaches, and takes the new address when the status stage of SET_ADDRESS is through, not before.
 - **Time:** a transaction takes its bytes at 12 Mbit/s, at most 19 bulk packets of 64 bytes in a frame of 1 ms. The SOF interrupt comes only
@@ -178,12 +177,17 @@ Done 2026-12-25. Both drivers work unmodified, with `Errors` 0.
 
 ### U3 — A computer for the scenarios
 
-- [ ] `SAMD5_USBTestHost.cs` and `wio_probe_usb.repl` (`wio_probe.repl` with it).
-- [ ] egs, first commit of `wio-usb`: W7 off hold in the phase file, with a link to this plan and without `USBDeviceCore`. `esp_usb.py` divided: the
-      part for all boards (`enumerate`, `string`, `dap`, `set_rate`, `open`, `serial_read`), and `transfer()` for esp-emu. `check-esp.py` passes as before.
-- [ ] `transfer()` for Renode, for `Board` (as a script) and for `Live` (through `Monitor.say`).
+Done 2026-12-25.
 
-**Done when:** the class enumerates the firmware `usb_serial_display` and gets its strings, a request for 255 bytes included. An unknown request gives a STALL.
+- [x] No `SAMD5_USBTestHost.cs`, as planned at first: `SAMD5_USBPort.cs` has the commands. Two copies of the same rules for toggles, packets and NAK would have been the
+      alternative, and only one of them tried with known firmware. `wio_terminal_usb_port.repl` adds it to any of the boards, so there is no `wio_probe_usb.repl`.
+- [x] Its tests: `SAMD5_USBPort.robot` without firmware (packets, timeouts, a stall, silence, a device that goes and comes back), and
+      `wio_terminal_usb_host.robot` with `usb_serial_display`: enumeration, strings with 255 bytes asked for, a STALL for an unknown request.
+- [x] egs, first commit of `wio-usb`: W7 off hold. `scripts/usb_host.py` has the part for all boards, `esp_usb.py` that for esp-emu.
+- [x] For Renode: `WioUsb` in `wio.py` for a board that runs, `Board.usb` in `check-wio.py` for one that is a script. Both were tried with `usb_serial_display`; the
+      first scenarios that use them come with the driver.
+
+**Found on the way:** a device can refuse a string in a language that it does not have (atsamd-hal's example has only 0x0009). `string()` asks for the languages first now, as computers do.
 
 ### U4 — The driver
 

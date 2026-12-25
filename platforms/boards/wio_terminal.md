@@ -325,6 +325,15 @@ firmware does wrong, `LastError` says what. `WriteLine` ends with a carriage ret
 Tested with two drivers that work on real boards: the Arduino core's (the C++ firmware prints the same as with the tap) and atsamd-hal's (`usb_serial_display`, built by
 `tools/wio_terminal/build_usb_example.sh`). The plan and what is next: `wio_terminal_usb_plan.md`.
 
+A computer that is a script, by commands of the monitor (described in `SAMD5_USBPort.cs`):
+
+```
+machine LoadPlatformDescription @platforms/boards/wio_terminal_usb_port.repl
+sysbus.usbPort Plug
+sysbus.usbPort Transfer 0 "8006000100001200" "" 0 100     # a request; prints the transfer's number, from 0 on
+sysbus.usbPort Result 0                                   # pending, ok and the data, stall, silent, timeout or gone
+```
+
 ## C++ firmware status
 
 `wio-viessmann-open-therm` boots, stores its settings in the emulated flash, draws its screens and talks to the emulated
