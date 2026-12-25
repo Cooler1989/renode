@@ -33,7 +33,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `platforms/boards/wio_terminal_nvs_requirements.md` | requirements the NVMCTRL model was written to |
 | `platforms/boards/wio_terminal_usbtap.repl`, `wio_terminal_usbtap_ot_boiler.repl` | the board plus the SerialUSB tap for the C++ firmware, without and with the emulated boiler |
 | `platforms/boards/wio_terminal_semihosting.repl` | the board plus a semihosting console |
-| `platforms/cpus/atsamd5x/SAMD5_NVMCTRL.cs` | flash controller + flash array model |
+| `platforms/cpus/atsamd5x/SAMD5_NVMCTRL.cs` | flash controller + flash array model; `CutPower` for tests of bootloaders |
 | `platforms/cpus/atsamd5x/SAMD5_PORT.cs` | PORT group model (PINCFG, PMUX, WRCONFIG) |
 | `platforms/cpus/atsamd5x/SAMD5_EIC.cs` | external interrupt controller: edge/level sense, 16 interrupt lines, event outputs |
 | `platforms/boards/wio_terminal_ot_boiler.repl`, `wio_terminal_ot_proxy.repl` | the board plus an emulated OpenTherm boiler (and room thermostat) on the Grove pins |

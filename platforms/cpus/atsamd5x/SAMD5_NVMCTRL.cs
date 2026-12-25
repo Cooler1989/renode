@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 using Antmicro.Renode.Core;
@@ -11,9 +12,11 @@ namespace Antmicro.Renode.Peripherals.MTD
     // NVMCTRL of the SAM D5x/E5x family (DS60001507, chapter 25) for the main address space of the flash.
     // Commands complete instantly. SmartEEPROM, the auxiliary pages, bank swapping, power reduction, the
     // security bit and ECC are not modelled: such commands are discarded with PROGE and DONE and a warning.
+    //
+    // For tests of bootloaders: CutPower cuts the power in the middle of a chosen erase or write.
     public class SAMD5_NVMCTRL : IBytePeripheral, IWordPeripheral, IDoubleWordPeripheral, IKnownSize
     {
-        public SAMD5_NVMCTRL(IMemory flash, byte bootProtection = 0xF, uint regionLocks = 0xFFFFFFFF)
+        public SAMD5_NVMCTRL(IMachine machine, IMemory flash, byte bootProtection = 0xF, uint regionLocks = 0xFFFFFFFF)
         {
             if(flash == null)
             {
@@ -28,6 +31,7 @@ namespace Antmicro.Renode.Peripherals.MTD
                 throw new ConstructionException($"'{nameof(bootProtection)}' is a 4-bit field, got {bootProtection}");
             }
 
+            this.machine = machine;
             Flash = flash;
             flashSize = (uint)flash.Size;
             regionSize = flashSize / RegionCount;
@@ -50,6 +54,7 @@ namespace Antmicro.Renode.Peripherals.MTD
             seeConfiguration = 0;
             regionUnlocked = regionLockFuses;
             bootloaderProtectionDisabled = false;
+            isPowerCut = false;
             ClearPageBuffer();
             pageBufferSection = 0;
             UpdateInterrupts();
@@ -119,6 +124,20 @@ namespace Antmicro.Renode.Peripherals.MTD
         {
             this.Log(LogLevel.Error, "{0}-bit write at 0x{1:X} ignored: the page buffer only accepts 32-bit writes (PAC error on hardware)", bits, offset);
         }
+
+        // The power fails in the erase or write that follows `commands` others: with `half`, that one is left half done, otherwise
+        // nothing of it. The machine then starts again, as after a reset: unlike after a real loss of power, the RAM keeps its
+        // contents. Several of these are cut one after the other, each counted from the one before.
+        public void CutPower(uint commands, bool half = false)
+        {
+            cuts.Enqueue(Tuple.Create(commands, half));
+        }
+
+        // Times that this has happened
+        public uint PowerCuts { get; private set; }
+
+        // Erases and writes since the machine was created
+        public ulong Changes { get; private set; }
 
         public GPIO IRQ { get; } = new GPIO();
 
@@ -321,7 +340,7 @@ namespace Antmicro.Renode.Peripherals.MTD
                 var blockError = GetProtectionError(blockStart);
                 if(blockError == InterruptFlags.None)
                 {
-                    Flash.WriteBytes(blockStart, erasedBlock, 0, BlockSize);
+                    Flash.WriteBytes(blockStart, erasedBlock, 0, Powered(BlockSize));
                 }
                 return blockError;
             case Command.WritePage:
@@ -369,7 +388,29 @@ namespace Antmicro.Renode.Peripherals.MTD
             {
                 current[i] &= (byte)(pageBuffer[firstWord + (i >> 2)] >> (8 * (i & 3)));
             }
-            Flash.WriteBytes(start, current, 0, length);
+            Flash.WriteBytes(start, current, 0, Powered(length));
+        }
+
+        // How much of a change of so many bytes is made
+        private int Powered(int length)
+        {
+            if(isPowerCut)
+            {
+                return 0;
+            }
+            Changes++;
+            if(cuts.Count == 0 || changesSinceCut++ < cuts.Peek().Item1)
+            {
+                return length;
+            }
+            var half = cuts.Dequeue().Item2;
+            changesSinceCut = 0;
+            PowerCuts++;
+            // What the CPU does until it is reset has no effect
+            isPowerCut = true;
+            this.Log(LogLevel.Info, "Power cut");
+            machine.RequestReset();
+            return half ? length / 2 : 0;
         }
 
         private void ClearPageBuffer()
@@ -417,6 +458,11 @@ namespace Antmicro.Renode.Peripherals.MTD
         private bool pageBufferLoaded;
         private int pageBufferSection;
 
+        private bool isPowerCut;
+        private uint changesSinceCut;
+
+        private readonly IMachine machine;
+        private readonly Queue<Tuple<uint, bool>> cuts = new Queue<Tuple<uint, bool>>();
         private readonly uint flashSize;
         private readonly uint regionSize;
         private readonly byte bootloaderProtection;

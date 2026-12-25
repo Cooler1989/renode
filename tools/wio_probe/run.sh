@@ -52,6 +52,9 @@ trap 'exit 130' INT TERM
     echo "\$rttlog=@$work/log.rtt"
     echo "\$board=@$ROOT/platforms/boards/$board.repl"
     echo "i @$ROOT/scripts/single-node/wio_probe.resc"
+    # Its own bootloader comes first, which starts the firmware
+    boot="$(dirname "$elf")/egs-boot-wio"
+    [ ! -f "$boot" ] || { echo "sysbus LoadELF @$boot"; echo 'runMacro $reset'; }
     # A board that needs a second machine brings its own script
     [ "$board" = wio_probe ] || [ ! -f "$ROOT/scripts/single-node/$board.resc" ] || echo "i @$ROOT/scripts/single-node/$board.resc"
     for command in "${commands[@]+"${commands[@]}"}"; do echo "$command"; done
