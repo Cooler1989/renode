@@ -1,6 +1,7 @@
 # USB of the Wio Terminal: the model, and W7 of the egs probe
 
-**Status 2026-12-25:** planned, nothing built. Next step: [U0](#u0--the-worktree-can-run-its-tests).
+**Status 2026-12-25:** planned and checked against the sources, nothing built. Next step: [U0](#u0--the-worktree-can-run-its-tests).
+**Open, for the owner, before U4:** [the size of the firmware](#the-size-of-the-firmware).
 
 **Goal:** a computer on the emulated Wio Terminal's USB port, and the egs probe's firmware as a CMSIS-DAP probe with serial ports on it.
 This is M13 of `wio_terminal_emulation_plan.md` and W7 of `~/projects/embedded_gdb_server/docs/plan/phases/W-wio-terminal.md`. Both were on
@@ -27,14 +28,16 @@ different here:
 
 ## What was found
 
-Read in the sources on 2026-12-25. Nothing was run.
+Read in the sources on 2026-12-25. Two things were run: four scenarios of `check-wio.py` on this branch (`starts`, `swd_target`, `settings`,
+`network`: all pass), and the builds for [the size](#the-size-of-the-firmware).
 
 - **`USBDeviceCore` is not the base for this model,** though W7 says so. `USBEndpoint.cs` says it is only for devices that exist entirely
   in C#; a controller that a CPU talks to implements `IUSBPipe*` itself. **The model to learn from is `STM32_USB.cs`.** `NRF_USBD.cs` and
   `Cadence_USB.cs` answer some requests in place of the firmware: do not copy that.
 - **The USB interface in our Renode has no NAK for writes, no STALL and no bus reset.** A packet written while the firmware is
-  busy is lost in `STM32_USB.cs`. Upstream added NAK and STALL (`RequestResult`) in November 2026; `dev/master` has it. We stay on our version:
-  the update brings 384 commits under all other models. The design below needs only its thin adapter changed for it.
+  busy is lost in `STM32_USB.cs`. Upstream added NAK and STALL (`RequestResult`) on 2026-12-23; `dev/master` has it. We stay on our version:
+  the update brings 384 commits and seven other submodules under all other models (tried: conflicts only in `tests/tests.yaml` and
+  `.vscode/settings.json`). Its interface is asynchronous now (`Chain`), so the adapter would be written again; the rest of the design stays.
 - **`SetupRead` waits for as many bytes as were asked for.** A string asked for with 255 bytes would never end. The adapter must override it: a
   packet shorter than the maximum ends the transfer.
 - **`USBHost` never resets the bus,** but the Arduino core sets up endpoint 0 only in its reset interrupt. The adapter has to make that reset.
@@ -44,6 +47,22 @@ Read in the sources on 2026-12-25. Nothing was run.
 - egs: `scripts/esp_usb.py` is a computer in Python with everything the scenarios need. Only its `transfer()` depends on the emulator.
 - **The probe's 48 MHz clock is not accurate enough for USB on a board.** USB needs 0.25 %. The HAL corrects the DFLL by the computer's
   frames only with its feature `usb`, which the probe does not have. Renode cannot show this.
+
+### The size of the firmware
+
+Measured 2026-12-25 with `egs_app::usb` on a driver without registers, whose answers come from volatile memory. A real driver adds some KB.
+
+| Build | Flash | RAM |
+|---|---|---|
+| Now, without USB | 191.1 KB | 118.4 KB |
+| USB, the target's serial port | 207.1 KB | 123.8 KB |
+| The same and the probe's log port | 208.9 KB | 124.5 KB |
+| The same, `opt-level = "z"` for everything | **196.1 KB** | 124.5 KB |
+| The same, "z" only for `embassy-usb` and `egs-app` | 209.9 KB | 124.5 KB |
+
+**From 208 KB on the firmware reaches into the flash's second bank,** and the CPU can stand still while that is written, in updates and
+settings. The most that fits is 224 KB. So with "s", as now, USB passes the first limit; without the log port, too, once the driver is real.
+**Proposal: "z",** if the wire is not slower for it. Not measured yet: U4 begins with that.
 
 ## Design
 
@@ -87,10 +106,12 @@ U0 ── U1 ── U2 ── U3 ── U4 ── U5 ── U6          later, o
 
 Without this nobody sees whether a change breaks the other boards. As found on 2026-12-25:
 
+- [ ] `defmt-print` is not installed, and `check-wio.py` stops without it: `cargo install defmt-print`. (1.2.0 works.)
 - [ ] There is no `.venv` here, and the one in `~/projects/renode` is damaged (`robot/output` is missing). Make one from `tests/requirements.txt`.
 - [ ] `output/wio_terminal/` has no firmware. The checkouts have moved: `rust_ot_wio` is in `~/projects/rusty_boiler_workspace/`, the datasheet in
       `~/projects/opentherm_project_spec/samd5x_datasheet/`. Correct the old paths under `~/projects/rusty_boiler/` in `CLAUDE.md`, the skills, `wio_terminal.md` and
       `build_rust_firmware.sh`; then build with it and `build_cpp_firmware.sh`.
+- [ ] .NET is the system's (`/usr/bin/dotnet`, 10.0.116); `~/.dotnet` has none. The scripts cope with it, `CLAUDE.md` says otherwise: correct it.
 - [ ] Run `tools/wio_terminal/run_tests.sh`, `tools/pico_w/run_tests.sh` and, in egs, `EGS_RENODE=~/projects/renode-wio-probe scripts/check-wio.py`.
 
 **Done when:** all three pass, or what fails without any change is written here.
@@ -102,7 +123,10 @@ Without this nobody sees whether a change breaks the other boards. As found on 2
 - [ ] Registers: `CTRLA`, `SYNCBUSY` (always 0), `QOSCTRL` and `PADCAL` (stored), `CTRLB`, `DADD`, `STATUS`, `FNUM`, `INTENCLR/SET`, `INTFLAG`,
       `EPINTSMRY`, `DESCADD`, and for each endpoint `EPCFG`, `EPSTATUSCLR/SET`, `EPSTATUS`, `EPINTFLAG`, `EPINTENCLR/SET`.
 - [ ] In RAM: `ADDR`, `PCKSIZE` with multi-packet transfers and `AUTO_ZLP`, `STATUS_BK`.
-- [ ] Bus reset clears what 38.6.2.4 lists: `EPCFG` of all endpoints but 0, `DADD`, the endpoints' interrupts and stalls.
+- [ ] Bus reset clears what 38.6.2.4 lists: `EPCFG` of all endpoints but 0, `DADD`, the endpoints' interrupts and stalls. **Not in the list:** the
+      toggles, `BK0RDY` and `BK1RDY`. The model keeps them, so a driver that forgets them is caught.
+- [ ] SETUP (38.6.2.6): sets both toggles and `BK0RDY`, clears `BK1RDY` and both stalls. OUT with a wrong toggle: ACK, and the data is dropped.
+- [ ] After a packet shorter than the maximum the chip writes the CRC into the buffer, too: up to 2 bytes. The model does so.
 - [ ] Unplugged: SUSPEND after 3 ms, as the USB specification has it. Plugged in again: WAKEUP, and a reset.
 
 Not modelled, warned about once: host mode, low speed, isochronous, two banks for one direction, LPM, remote wake-up.
@@ -115,7 +139,8 @@ as with the stub, and all tests of U0 pass.
 - [ ] The adapter, and `wio_terminal_usb_serial.repl`: the board with `usb_uart`. It is connected after loading with `usb_uart Register usb 0`, as in `scripts/single-node/ramn.resc`.
 - [ ] **The Arduino core:** the C++ firmware's log on `usb_uart`, by its real `SerialUSB`, without `SAMD5_SerialWriteTap`. The same lines as with the tap.
       In SET_ADDRESS it waits inside its interrupt until the status packet has gone: time has to go on there.
-- [ ] **The HAL's driver:** `usb_serial_display` from the BSP (`~/projects/rusty_boiler_workspace/atsamd_wio/boards/wio_terminal/examples/`): text sent to
+- [ ] **The HAL's driver:** `usb_serial_display` from the BSP (`boards/wio_terminal/examples/` in `atsamd_wio`), built from
+      `git archive d9c46676`, the commit that the probe uses: the checkout is two commits older and has changes that are not ours. Text sent to
       it is on the screen (`SaveScreenshot`). This is the direction to the device, which the first one hardly uses.
 - [ ] `run_tests.sh` runs both.
 
@@ -132,8 +157,8 @@ as with the stub, and all tests of U0 pass.
 
 ### U4 — The driver
 
-- [ ] **Measure first:** the firmware with `egs-app`'s feature `usb` and a driver that does nothing. Now it is 191 KB of 224, and 118 KB of RAM. From
-      208 KB on it reaches into the flash's second bank, and the CPU stands still while that is written, in updates and settings. If it gets there, stop and tell the owner.
+- [ ] **The size first,** as the owner decided on [the proposal](#the-size-of-the-firmware). For "z": `check-swd` and a round trip over Wi-Fi, "s" and "z" in
+      turns. If the wire is slower, `egs-bitbang` alone keeps "s". Goal: under 208 KB with the finished driver.
 - [ ] `firmware/wio-terminal/src/usb.rs`: `Driver`, `Bus`, `ControlPipe`, `EndpointIn`, `EndpointOut` on the PAC. All four interrupts at `priority::TASKS`.
 - [ ] `src/bin/check-usb.rs`: the device of `egs_app::usb` with an echo instead of the engine.
 - [ ] The clock: DFLL in USB clock recovery, by the HAL's feature `usb` or by our own code. The datasheet wants the USB on before it (28, "USB Clock Recovery Mode"); the
@@ -143,9 +168,9 @@ What the driver has to do right, each from the datasheet or a working driver:
 
 | | |
 |--|--|
-| SETUP | Copy the 8 bytes, then clear `RXSTP`: until then the chip does not overwrite them |
+| SETUP | Copy the 8 bytes, clear `BK0RDY`, which it has set, too, or the data or status packet after it gets a NAK for ever; then `RXSTP`: until then the chip does not overwrite them |
 | SET_ADDRESS | Write `DADD` only after the empty status packet has gone (`TRCPT1`) |
-| Bus reset | Endpoints 1 to 7 are off: set up `EPCFG` again, then their interrupts, in this order. Also those of endpoint 0 |
+| Bus reset | Endpoints 1 to 7 are off: set up `EPCFG` again, then their interrupts, in this order. Also those of endpoint 0. Clear `BK0RDY`, `BK1RDY` and the toggles: an old answer must not go to the new session |
 | OUT | `BK0RDY` says that there is data, not `TRCPT0`. Set `BYTE_COUNT` to 0, then clear `BK0RDY` |
 | IN | `BYTE_COUNT`, `MULTI_PACKET_SIZE` 0, then `BK1RDY`. `AUTO_ZLP` off: a CMSIS-DAP answer of 64 bytes must not be followed by an empty packet |
 | Toggles | To 0 when an endpoint is enabled, and when its stall ends |
@@ -186,7 +211,7 @@ Each line of the table was broken once on purpose, and a check saw it.
 | Risk | What helps |
 |------|------------|
 | The model is right for our driver only | U2 first; `Errors`; two known drivers that work differently |
-| The firmware gets too large | Measured at the start of U4. The probe's own log port can go |
+| The firmware gets too large | [Measured](#the-size-of-the-firmware): it does with "s", not with "z". Without the probe's own log port: 2 KB less |
 | The clock is off on a board | Only gate B shows it. Code as in the HAL, which others use on boards |
 | The C++ firmware is slow in Renode (its idle task never sleeps) | `$mips=20`, as `wio_terminal_cpp.resc` does |
 
