@@ -1,6 +1,6 @@
 # USB of the Wio Terminal: the model, and W7 of the egs probe
 
-**Status 2026-12-25:** U0 and U1 done. Next step: [U2](#u2--known-firmware).
+**Status 2026-12-25:** U0 to U2 done. Next step: [U3](#u3--a-computer-for-the-scenarios).
 **Decided by the owner on 2026-12-25:** the firmware is built with `opt-level = "z"`, [for its size](#the-size-of-the-firmware).
 
 **Goal:** a computer on the emulated Wio Terminal's USB port, and the egs probe's firmware as a CMSIS-DAP probe with serial ports on it.
@@ -163,15 +163,18 @@ their time in seconds of the real clock. Alone they pass, the two scenarios thre
 
 ### U2 — Known firmware
 
-- [ ] The adapter, and `wio_terminal_usb_serial.repl`: the board with `usb_uart`. It is connected after loading with `usb_uart Register usb 0`, as in `scripts/single-node/ramn.resc`.
-- [ ] **The Arduino core:** the C++ firmware's log on `usb_uart`, by its real `SerialUSB`, without `SAMD5_SerialWriteTap`. The same lines as with the tap.
-      In SET_ADDRESS it waits inside its interrupt until the status packet has gone: time has to go on there.
-- [ ] **The HAL's driver:** `usb_serial_display` from the BSP (`boards/wio_terminal/examples/` in `atsamd_wio`), built from
-      `git archive d9c46676`, the commit that the probe uses: the checkout is two commits older and has changes that are not ours. Text sent to
-      it is on the screen (`SaveScreenshot`). This is the direction to the device, which the first one hardly uses.
-- [ ] `run_tests.sh` runs both.
+Done 2026-12-25. Both drivers work unmodified, with `Errors` 0.
 
-**Done when:** both work unmodified, with `Errors` 0. **If one does not, the model is wrong,** until the datasheet says otherwise.
+- [x] The adapter, `SAMD5_USBPort.cs`: a device of its own that holds the model. It resets the bus, learns the size of endpoint 0, keeps address and toggles, waits after a NAK,
+      and gives each packet its time. `wio_terminal_usb_serial.repl` adds it with `usb_uart` to any of the boards.
+- [x] **The Arduino core** (`wio_terminal_cpp_usb.robot`): the C++ firmware's log over its real `SerialUSB` is, from the first character on, the same as the tap shows.
+- [x] **The HAL's driver** (`wio_terminal_usb_echo.robot`): `usb_serial_display`, built by `build_usb_example.sh` from `git archive d9c46676`. Text sent to it is on the screen, pixel for pixel
+      like the same words that the firmware draws itself; also text of more than one packet.
+- [x] `run_tests.sh` runs both.
+
+**What they corrected in the model:** an empty packet with an old `MULTI_PACKET_SIZE` was counted as an error. The Arduino core sends its status stages like that.
+
+**Not covered by them:** a STALL of a data endpoint, unplugging in the middle, a device that comes back after a reboot (`USB_UART` does not enumerate it again). These are for U3's own host.
 
 ### U3 — A computer for the scenarios
 

@@ -312,7 +312,8 @@ namespace Antmicro.Renode.Peripherals.USB
             }
 
             GetCounts(number, 1, out var count, out var sent, out var size, out var hasEmptyPacket);
-            if(!endpoint.Sending && sent != 0)
+            // An empty packet goes out whatever the field says: the Arduino core does not clear it for the status stage
+            if(!endpoint.Sending && sent != 0 && count != 0)
             {
                 Error("Endpoint {0} IN: MULTI_PACKET_SIZE was {1}, not 0, at the start of a transfer", number, sent);
             }

@@ -15,7 +15,7 @@ Runs an Arduino (Seeed SAMD core) or Embassy ELF for the Wio Terminal (ATSAMD51P
 | `platforms/boards/wio_terminal_ot_boiler.repl`, `wio_terminal_ot_proxy.repl` | Board with an emulated boiler, or boiler and thermostat |
 | `platforms/cpus/atsamd5x/SAMD5_SERCOM_USART.cs` | SERCOM as UART (Serial1, Serial2) |
 | `platforms/cpus/atsamd5x/SAMD5_WDT.cs`, `SAMD5_RSTC.cs` | Watchdog, reset controller |
-| `platforms/cpus/atsamd5x/SAMD5_USB.cs` | USB device controller |
+| `platforms/cpus/atsamd5x/SAMD5_USB.cs`, `SAMD5_USBPort.cs` | USB device controller; its socket, for Renode's computers |
 | `platforms/cpus/atsamd5x/SAMD5_SERCOM_SPI.cs` | SERCOM as SPI master (LCD, microSD, header) |
 | `platforms/cpus/atsamd5x/ILI9341.cs` | Display |
 | `scripts/single-node/wio_terminal_sdcard.resc` | Inserts a card image into the microSD slot |
@@ -36,7 +36,7 @@ Runs an Arduino (Seeed SAMD core) or Embassy ELF for the Wio Terminal (ATSAMD51P
 - Embassy: use the `.elf` from `target/thumbv7em-none-eabihf/...`, linked with `FLASH ORIGIN = 0x4000` (the bootloader default).
   If the image is linked at `0x0`, pass `$vtor=0x0` (and `--variable VECTOR_TABLE:0x0` for the test).
 
-The ELF must print on **Serial1** (SERCOM2, 40-pin header), not `Serial`: nothing is plugged into the USB port, so USB `Serial` output goes nowhere.
+The ELF must print on **Serial1** (SERCOM2, 40-pin header), not `Serial`: nothing is plugged into the USB port, so USB `Serial` output goes nowhere. (Or [plug a computer in](#usb).)
 In Arduino use `Serial1.begin(115200)` and drop any `while (!Serial)`. For Embassy, use a SERCOM2 UART instead of RTT/defmt-rtt.
 
 ## Run
@@ -309,10 +309,26 @@ It starts erased (`0xFF`) and keeps its contents across `machine Reset`; the con
 - Code runs from the flash array as I/O memory, which is slower than RAM, and translated code is not invalidated when firmware reprograms code that it is executing.
 - Not modelled and reported with `PROGE` and `DONE` plus a warning in the log: `EP`, SmartEEPROM (`PARAM.SEE` is 0), the auxiliary/user pages, bank swap, power reduction, security bit, chip erase lock and ECC. Commands take no time.
 
+## USB
+
+Nothing is plugged in at first: then USB `Serial` is silent, and `while (!Serial)` waits. A computer that opens the board's serial port:
+
+```
+machine LoadPlatformDescription @platforms/boards/wio_terminal_usb_serial.repl
+usb_uart Register sysbus.usbPort 0
+showAnalyzer usb_uart
+```
+
+It takes two seconds of the board's time to find the device and open the port; what is printed before is lost, as on a board. `sysbus.usb Errors` counts what the
+firmware does wrong, `LastError` says what. `WriteLine` ends with a carriage return only.
+
+Tested with two drivers that work on real boards: the Arduino core's (the C++ firmware prints the same as with the tap) and atsamd-hal's (`usb_serial_display`, built by
+`tools/wio_terminal/build_usb_example.sh`). The plan and what is next: `wio_terminal_usb_plan.md`.
+
 ## C++ firmware status
 
 `wio-viessmann-open-therm` boots, stores its settings in the emulated flash, draws its screens and talks to the emulated
-boiler through its real TC/DMA driver (revision f9867b0, `new_opentherm_env`). Its log goes to `SerialUSB`, where no computer listens yet, so
+boiler through its real TC/DMA driver (revision f9867b0, `new_opentherm_env`). Its log goes to `SerialUSB`, where a computer can listen ([USB](#usb)); without one
 `SAMD5_SerialWriteTap` hooks the write function instead.
 
 ```
@@ -368,8 +384,7 @@ The test is not listed in `tests/tests.yaml` because it needs your ELF. The flas
 
 ## Not modelled
 
-- USB: the chip's device controller is there (`SAMD5_USB.cs`), but no computer that uses it, only single transactions from the monitor.
-  So `Serial` is silent and `while (!Serial)` hangs. Next: `wio_terminal_usb_plan.md`.
+- USB: host mode, isochronous endpoints, two banks for one direction, remote wake-up. What a computer does with it: only a serial port.
 - ADC: `analogRead()` waits forever.
 - TCC/RTC: they do not count. `analogWrite()` on a TCC pin does nothing.
 - Accelerometer, QSPI flash: transfers succeed but reads return 0.

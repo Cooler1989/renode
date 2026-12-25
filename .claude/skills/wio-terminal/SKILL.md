@@ -26,6 +26,7 @@ Run everything from the repository root. Details: `platforms/boards/wio_terminal
 [ -f output/bin/Release/Renode.dll ] || ./build.sh          # about 2 minutes
 tools/wio_terminal/build_rust_firmware.sh                   # all variants, or name some: sim hw_mfrq mqtt net_provision
 tools/wio_terminal/build_cpp_firmware.sh                    # branch rust-bootloader-compat, committed only
+tools/wio_terminal/build_usb_example.sh                     # the BSP's usb_serial_display
 ```
 
 ELFs land in `output/wio_terminal/`. Rebuild after every firmware change: the tests run whatever is there.
@@ -52,7 +53,7 @@ ELFs land in `output/wio_terminal/`. Rebuild after every firmware change: the te
 | Display ILI9341 / microSD | `sysbus.sercom7.lcd` / `sysbus.sercom6` |
 | Buttons, 5-way switch | `sysbus.gpioC.button_a` to `button_c`, `sysbus.gpioD.switch_up`, `_down`, `_left`, `_right`, `_press` |
 
-No computer is on the USB port: firmware has to log on Serial1.
+Firmware logs on Serial1, or on USB with a computer plugged in: "USB" in `platforms/boards/wio_terminal.md`.
 
 ## Live session with MQTT and Home Assistant
 

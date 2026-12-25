@@ -44,7 +44,8 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `platforms/cpus/atsamd5x/BoilerThermalModel.cs` | burner, heating loop and tank of that boiler (`sysbus.boiler Simulate true`); port of `~/projects/rusty_boiler_workspace/boiler_simulation_ot_lib`, keep both the same |
 | `platforms/cpus/atsamd5x/SAMD5_SERCOM_USART.cs` | SERCOM as UART: four interrupt lines, receive, DMA requests |
 | `platforms/cpus/atsamd5x/SAMD5_WDT.cs`, `SAMD5_RSTC.cs` | watchdog, reset controller (`RCAUSE`) |
-| `platforms/cpus/atsamd5x/SAMD5_USB.cs` | USB device controller; the computer's side is single transactions: `sysbus.usb Setup`, `Out`, `In`, `Errors` |
+| `platforms/cpus/atsamd5x/SAMD5_USB.cs` | USB device controller; single transactions of a computer: `sysbus.usb Setup`, `Out`, `In`; `Errors` |
+| `platforms/cpus/atsamd5x/SAMD5_USBPort.cs`, `platforms/boards/wio_terminal_usb_serial.repl` | its socket, and a computer that opens the serial port: `usb_uart` |
 | `platforms/cpus/atsamd5x/SAMD5_SERCOM_SPI.cs` | SERCOM as SPI master with one device: LCD, microSD, header |
 | `platforms/cpus/atsamd5x/ILI9341.cs` | the display; `sysbus.sercom7.lcd SaveScreenshot @file.png` |
 | `platforms/cpus/atsamd5x/RTL8720_ERPC.cs` | the Wi-Fi coprocessor's eRPC interface: scan, connect, DHCP, client and server sockets mapped to 127.0.0.1, faults; its times on `wio_terminal_wifi_timing.repl` |
@@ -64,6 +65,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `tests/platforms/wio_terminal.robot` | smoke test: waits for a line on Serial1 (needs your ELF) |
 | `tools/wio_terminal/build_rust_firmware.sh` | builds the `rust_ot_wio` variants into `output/wio_terminal/<variant>.elf` |
 | `tools/wio_terminal/build_cpp_firmware.sh` | builds the C++ firmware (branch `rust-bootloader-compat`, or `CPP_REF`) into `output/wio_terminal/cpp_<env>.elf` |
+| `tools/wio_terminal/build_usb_example.sh` | builds the BSP's example `usb_serial_display` from a fixed commit |
 | `tools/wio_terminal/mqtt_broker.sh` | Mosquitto in Docker on 127.0.0.1: start, watch, pub, stop |
 | `tools/wio_terminal/home_assistant.py` | Home Assistant in Docker on 127.0.0.1:8123 for that broker: start, stop, reset, token, entities |
 | `tools/wio_terminal/make_sd_image.sh` | creates an empty card image with a FAT16 partition |
@@ -117,6 +119,7 @@ What the setup uses while it runs: 127.0.0.1:1883 (broker), 127.0.0.1:8123 (Home
 # Firmware images for the tests
 tools/wio_terminal/build_rust_firmware.sh [variant ...]   # list in the script, default all
 tools/wio_terminal/build_cpp_firmware.sh     # default: new_opentherm_env of the branch rust-bootloader-compat
+tools/wio_terminal/build_usb_example.sh      # the BSP's usb_serial_display
 
 # Tests
 tools/wio_terminal/run_tests.sh              # regression set, suites in parallel (JOBS=5): run after every platform change
@@ -142,7 +145,7 @@ interrupt.
 
 - TCC and RTC timers. (The OpenTherm bus drivers of both firmwares do run: TC, DMAC, EIC and EVSYS
   are modelled. Use the `wio_terminal_ot_*.repl` boards to give them a bus partner.)
-- A computer on the USB port. The device controller is modelled, but nothing is plugged in: USB serial output is silent and `while (!Serial)` hangs.
+- USB is modelled, but nothing is plugged in at first: then USB serial output is silent and `while (!Serial)` hangs. See "USB" in `wio_terminal.md`.
   Firmware must log on **Serial1 / SERCOM2 UART** (for `rust_ot_wio`, the `log-uart` sink
   rather than RTT or semihosting).
 - ADC: conversions are always ready and read 0.
@@ -162,7 +165,7 @@ M0 to M12 of the plan are done: both firmwares run with their real OpenTherm dri
 (and `ot_proxy` with an emulated thermostat). Open:
 
 - M12, Wi-Fi: done for the Rust firmware only, including MQTT with a broker in Docker.
-- M13, USB: the device controller is done (U1), a computer for it is next. `platforms/boards/wio_terminal_usb_plan.md` says what is next.
+- M13, USB: works with the C++ firmware and a Rust example (U2); the egs probe's is next. `platforms/boards/wio_terminal_usb_plan.md` says what is next.
 - The C++ firmware needs a slower emulated core to run at a usable speed (`$mips` in `wio_terminal_cpp.resc`): its idle
   task never sleeps.
 

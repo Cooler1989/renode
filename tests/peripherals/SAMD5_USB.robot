@@ -402,6 +402,15 @@ Should Send Several Packets
     In                          DATA1
     Errors Should Be            1  MULTI_PACKET_SIZE
 
+Should Send An Empty Packet Whatever The Multi Packet Size
+    # As the Arduino core does in a status stage, after a descriptor of 75 bytes
+    Start Device
+    Set Packet Size             1  1  0  multi=75
+    Set Endpoint                1  5  0x80
+    In                          DATA0
+    Endpoint Should Be          1  7  0x02
+    Errors Should Be            0
+
 Should End With An Empty Packet If Told
     Start Device
     Configure Endpoint          1  0x33  size=0
