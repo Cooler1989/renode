@@ -1,0 +1,199 @@
+# USB of the Wio Terminal: the model, and W7 of the egs probe
+
+**Status 2026-12-25:** planned, nothing built. Next step: [U0](#u0--the-worktree-can-run-its-tests).
+
+**Goal:** a computer on the emulated Wio Terminal's USB port, and the egs probe's firmware as a CMSIS-DAP probe with serial ports on it.
+This is M13 of `wio_terminal_emulation_plan.md` and W7 of `~/projects/embedded_gdb_server/docs/plan/phases/W-wio-terminal.md`. Both were on
+hold by the owner's decision of 2026-12-24; the owner asked for this plan on 2026-12-25.
+
+| | Repo | Branch, folder |
+|--|------|----------------|
+| U0 to U3: the model, the computer | This one | `wio-probe`, `~/projects/renode-wio-probe` |
+| U4 to U6: the firmware, its scenarios | `~/projects/embedded_gdb_server` ("egs" here) | A new branch `wio-usb` from `main` |
+
+## Rules
+
+Those of section 1 in `wio_terminal_emulation_plan.md` and the network rules in `CLAUDE.md` hold. The most important ones, and what is
+different here:
+
+1. One step per session, one commit per step. Each begins with a test that is seen to fail.
+2. **The model first runs firmware that works on real boards** (U2), and only then ours. Who writes both sides makes the same mistake twice.
+3. Nothing under `src/` changes. New files: `platforms/cpus/atsamd5x/SAMD5_USB*.cs`, `platforms/boards/wio_*usb*.repl`,
+   `tests/peripherals/SAMD5_USB*.robot`, `tests/platforms/wio_terminal_*usb*.robot`.
+4. **No USB/IP.** Renode's server listens on all interfaces, and the PC's side needs root and a kernel module.
+5. Registers come from the datasheet, chapter 38. The text was made from a PDF: some reset values in its tables are wrong ("2" for a single
+   bit). In doubt compare with the PAC and the two drivers under [Sources](#sources).
+6. Do not say that something works on a board. Nothing here has run on one.
+
+## What was found
+
+Read in the sources on 2026-12-25. Nothing was run.
+
+- **`USBDeviceCore` is not the base for this model,** though W7 says so. `USBEndpoint.cs` says it is only for devices that exist entirely
+  in C#; a controller that a CPU talks to implements `IUSBPipe*` itself. **The model to learn from is `STM32_USB.cs`.** `NRF_USBD.cs` and
+  `Cadence_USB.cs` answer some requests in place of the firmware: do not copy that.
+- **The USB interface in our Renode has no NAK for writes, no STALL and no bus reset.** A packet written while the firmware is
+  busy is lost in `STM32_USB.cs`. Upstream added NAK and STALL (`RequestResult`) in November 2026; `dev/master` has it. We stay on our version:
+  the update brings 384 commits under all other models. The design below needs only its thin adapter changed for it.
+- **`SetupRead` waits for as many bytes as were asked for.** A string asked for with 255 bytes would never end. The adapter must override it: a
+  packet shorter than the maximum ends the transfer.
+- **`USBHost` never resets the bus,** but the Arduino core sets up endpoint 0 only in its reset interrupt. The adapter has to make that reset.
+- `USB_UART.cs` is a ready computer for one serial port: it enumerates, sets DTR and passes characters on.
+- egs: `egs_app::usb` runs on any `embassy_usb` driver (0.2 of the trait) and is used by two chips. **Only the driver is missing.** The HAL's driver
+  is for another crate, `usb-device`. The chip has 8 endpoints each way, so the port for the probe's log fits, too.
+- egs: `scripts/esp_usb.py` is a computer in Python with everything the scenarios need. Only its `transfer()` depends on the emulator.
+- **The probe's 48 MHz clock is not accurate enough for USB on a board.** USB needs 0.25 %. The HAL corrects the DFLL by the computer's
+  frames only with its feature `usb`, which the probe does not have. Renode cannot show this.
+
+## Design
+
+```
+ usb: SAMD5_USB                              one of the two:
+ ┌───────────────────────────────┐          ┌─ usb_uart: USB_UART (upstream) ── terminal tester
+ │ registers, 4 interrupt lines  │─ adapter ┘    for known firmware, U2
+ │ descriptors and data in RAM   │
+ │ bus side: reset, SETUP, IN,   │──────────── usbHost: SAMD5_USBTestHost ── monitor ── check-wio.py
+ │ OUT → ACK, NAK, STALL, none   │                 for the probe, U3 on
+ └───────────────────────────────┘
+```
+
+- **The bus side of the model is transactions, as on the wire:** each with address, endpoint and data toggle; the answer is ACK, NAK, STALL or
+  none. The rules of the datasheet (38.6.2.6 to 38.6.2.9) are there, once. After a NAK the computer waits for an event "bank ready"
+  instead of asking again and again.
+- **The adapter** (`IUSBConnection`, `IUSBPipe*`) is thin, on top of that. It keeps packets that got a NAK and sends them again.
+- **The test host is a peripheral with commands for the monitor.** No socket, and time is only the board's: the same as `Board.dap()`
+  in `check-wio.py` does with the link in RAM.
+
+  | Command | |
+  |---------|--|
+  | `Transfer endpoint setup out length ms` | Bytes in hex. Queues a control or bulk transfer, returns its number |
+  | `Result number` | `pending`, `ok <hex>`, `stall`, `timeout` (NAK until then), `silent` (no answer at all) |
+  | `Plug`, `Unplug`, `Attached`, `Resets` | The cable; does the device pull up; how many resets so far |
+
+  It resets the bus when the device attaches, and takes the new address when the status stage of SET_ADDRESS is through, not before.
+- **Time:** a transaction takes its bytes at 12 Mbit/s, at most 19 bulk packets of 64 bytes in a frame of 1 ms. The SOF interrupt comes only
+  if it is enabled; `FNUM` is calculated from the time.
+- **The model is strict and counts:** buffer not in RAM or not aligned to 4 bytes, a packet to another address, a wrong toggle, a SETUP while
+  `RXSTP` is still set, interrupts enabled on an endpoint that is off. `Errors` shows it, and every scenario ends with 0.
+
+## Steps
+
+```
+U0 ── U1 ── U2 ── U3 ── U4 ── U5 ── U6          later, on a board: gate B
+└──── this repo ─────┘  └──── egs ────┘
+```
+
+### U0 — The worktree can run its tests
+
+Without this nobody sees whether a change breaks the other boards. As found on 2026-12-25:
+
+- [ ] There is no `.venv` here, and the one in `~/projects/renode` is damaged (`robot/output` is missing). Make one from `tests/requirements.txt`.
+- [ ] `output/wio_terminal/` has no firmware. The checkouts have moved: `rust_ot_wio` is in `~/projects/rusty_boiler_workspace/`, the datasheet in
+      `~/projects/opentherm_project_spec/samd5x_datasheet/`. Correct the old paths under `~/projects/rusty_boiler/` in `CLAUDE.md`, the skills, `wio_terminal.md` and
+      `build_rust_firmware.sh`; then build with it and `build_cpp_firmware.sh`.
+- [ ] Run `tools/wio_terminal/run_tests.sh`, `tools/pico_w/run_tests.sh` and, in egs, `EGS_RENODE=~/projects/renode-wio-probe scripts/check-wio.py`.
+
+**Done when:** all three pass, or what fails without any change is written here.
+
+### U1 — The device model
+
+- [ ] `tests/peripherals/SAMD5_USB.robot`, without firmware: the test writes registers and descriptors, and is the computer through the bus side.
+- [ ] `SAMD5_USB.cs` in place of the stub `usb` at `0x41000000`, `[0-3] -> nvic@[80-83]`: 80 everything else, 81 SOF, 82 TRCPT0, 83 TRCPT1.
+- [ ] Registers: `CTRLA`, `SYNCBUSY` (always 0), `QOSCTRL` and `PADCAL` (stored), `CTRLB`, `DADD`, `STATUS`, `FNUM`, `INTENCLR/SET`, `INTFLAG`,
+      `EPINTSMRY`, `DESCADD`, and for each endpoint `EPCFG`, `EPSTATUSCLR/SET`, `EPSTATUS`, `EPINTFLAG`, `EPINTENCLR/SET`.
+- [ ] In RAM: `ADDR`, `PCKSIZE` with multi-packet transfers and `AUTO_ZLP`, `STATUS_BK`.
+- [ ] Bus reset clears what 38.6.2.4 lists: `EPCFG` of all endpoints but 0, `DADD`, the endpoints' interrupts and stalls.
+- [ ] Unplugged: SUSPEND after 3 ms, as the USB specification has it. Plugged in again: WAKEUP, and a reset.
+
+Not modelled, warned about once: host mode, low speed, isochronous, two banks for one direction, LPM, remote wake-up.
+
+**Done when:** the test covers SETUP, IN and OUT, each with ACK, NAK and STALL; toggles; reset; all four interrupt lines. Without a computer the board behaves
+as with the stub, and all tests of U0 pass.
+
+### U2 — Known firmware
+
+- [ ] The adapter, and `wio_terminal_usb_serial.repl`: the board with `usb_uart`. It is connected after loading with `usb_uart Register usb 0`, as in `scripts/single-node/ramn.resc`.
+- [ ] **The Arduino core:** the C++ firmware's log on `usb_uart`, by its real `SerialUSB`, without `SAMD5_SerialWriteTap`. The same lines as with the tap.
+      In SET_ADDRESS it waits inside its interrupt until the status packet has gone: time has to go on there.
+- [ ] **The HAL's driver:** `usb_serial_display` from the BSP (`~/projects/rusty_boiler_workspace/atsamd_wio/boards/wio_terminal/examples/`): text sent to
+      it is on the screen (`SaveScreenshot`). This is the direction to the device, which the first one hardly uses.
+- [ ] `run_tests.sh` runs both.
+
+**Done when:** both work unmodified, with `Errors` 0. **If one does not, the model is wrong,** until the datasheet says otherwise.
+
+### U3 — A computer for the scenarios
+
+- [ ] `SAMD5_USBTestHost.cs` and `wio_probe_usb.repl` (`wio_probe.repl` with it).
+- [ ] egs, first commit of `wio-usb`: W7 off hold in the phase file, with a link to this plan and without `USBDeviceCore`. `esp_usb.py` divided: the
+      part for all boards (`enumerate`, `string`, `dap`, `set_rate`, `open`, `serial_read`), and `transfer()` for esp-emu. `check-esp.py` passes as before.
+- [ ] `transfer()` for Renode, for `Board` (as a script) and for `Live` (through `Monitor.say`).
+
+**Done when:** the class enumerates the firmware `usb_serial_display` and gets its strings, a request for 255 bytes included. An unknown request gives a STALL.
+
+### U4 — The driver
+
+- [ ] **Measure first:** the firmware with `egs-app`'s feature `usb` and a driver that does nothing. Now it is 191 KB of 224, and 118 KB of RAM. From
+      208 KB on it reaches into the flash's second bank, and the CPU stands still while that is written, in updates and settings. If it gets there, stop and tell the owner.
+- [ ] `firmware/wio-terminal/src/usb.rs`: `Driver`, `Bus`, `ControlPipe`, `EndpointIn`, `EndpointOut` on the PAC. All four interrupts at `priority::TASKS`.
+- [ ] `src/bin/check-usb.rs`: the device of `egs_app::usb` with an echo instead of the engine.
+- [ ] The clock: DFLL in USB clock recovery, by the HAL's feature `usb` or by our own code. The datasheet wants the USB on before it (28, "USB Clock Recovery Mode"); the
+      HAL does it the other way round. CPU, time and both UARTs run from this clock: write down what happens to them without a computer.
+
+What the driver has to do right, each from the datasheet or a working driver:
+
+| | |
+|--|--|
+| SETUP | Copy the 8 bytes, then clear `RXSTP`: until then the chip does not overwrite them |
+| SET_ADDRESS | Write `DADD` only after the empty status packet has gone (`TRCPT1`) |
+| Bus reset | Endpoints 1 to 7 are off: set up `EPCFG` again, then their interrupts, in this order. Also those of endpoint 0 |
+| OUT | `BK0RDY` says that there is data, not `TRCPT0`. Set `BYTE_COUNT` to 0, then clear `BK0RDY` |
+| IN | `BYTE_COUNT`, `MULTI_PACKET_SIZE` 0, then `BK1RDY`. `AUTO_ZLP` off: a CMSIS-DAP answer of 64 bytes must not be followed by an empty packet |
+| Toggles | To 0 when an endpoint is enabled, and when its stall ends |
+| Reads and writes that are dropped | embassy cancels them: no packet may be lost or sent twice |
+
+**Done when:** `check-usb` enumerates, echoes 1,000 packets of 0 to 64 bytes each way, survives a reset of the bus in the middle and unplugging, with `Errors` 0.
+Each line of the table was broken once on purpose, and a check saw it.
+
+### U5 — The probe on the cable
+
+- [ ] Scenario `usb`, the counterpart of the one in `check-esp.py`: a blank board, enumeration, INFO, full packets, the network by `egs wifi set`'s bytes, joining, the
+      hub and the allowed hosts; the engine belongs to one link at a time.
+- [ ] Scenario `usb_serial`: rate and data of the target's UART both ways with `wio_probe_uart.repl`; the probe's log on the second port (`with_log`).
+- [ ] The firmware's USB tasks in the executor above the engine: it blocks for up to 3 s, and USB has to answer meanwhile.
+- [ ] A target debugged over USB (`wio_probe_dummy.repl`) while a client on Wi-Fi reads the log.
+
+**Done when:** those pass, and all scenarios from before.
+
+### U6 — The rest of W7
+
+- [ ] `egs firmware trust` and an update over USB. `reboot`, and `reboot --bootloader`: the computer sees the device go and, after `reboot`, come back.
+- [ ] Unplugged while debugging: the engine is released, as when a TCP client goes. How the other boards see that is open in egs, `B-multi-board.md`.
+- [ ] The USB half of `ramlink.rs` goes, its scenarios use the cable. The TCP half stays: its times do not depend on the PC.
+- [ ] Documents. Here: `wio_terminal.md`, `CLAUDE.md`, the skills, "Not modelled". In egs: W7 and gate B, `README.md`, the skill `egs-probe-setup`,
+      `Cargo.toml` ("USB is still to come").
+
+**Done when:** `check.sh`, `check-wio.py`, `check-esp.py` and both sets of tests here pass.
+
+## Later, on a board: for gate B
+
+- Enumerates on Linux, Windows and through a hub, with the bootloader before it. Accuracy of the clock with and without a computer.
+- The real `egs` and stock probe-rs over the cable: `egs bench`, an hour without an error. In Renode only the bytes they send are tested, not the
+  programs themselves.
+- Suspend, a sleeping PC, power from the header without a computer. The chip's errata for USB: not read yet.
+
+## Risks
+
+| Risk | What helps |
+|------|------------|
+| The model is right for our driver only | U2 first; `Errors`; two known drivers that work differently |
+| The firmware gets too large | Measured at the start of U4. The probe's own log port can go |
+| The clock is off on a board | Only gate B shows it. Code as in the HAL, which others use on boards |
+| The C++ firmware is slow in Renode (its idle task never sleeps) | `$mips=20`, as `wio_terminal_cpp.resc` does |
+
+## Sources
+
+- Datasheet: `~/projects/opentherm_project_spec/samd5x_datasheet/`, `ch38-usb-*-functional.md` and `-registers.md`; interrupt lines in `ch10`; the clock in `ch28-*-functional.md`.
+- Drivers that work on boards: `hal/src/peripherals/usb/d5x/bus.rs` in `~/projects/rusty_boiler_workspace/atsamd_wio`, and
+  `~/.platformio/packages/framework-arduino-samd-seeed/cores/arduino/USB/` (`USBCore.cpp`, `SAMD21_USBDevice.h`).
+- Renode, under `src/Infrastructure/src/Emulator/`: `Main/Peripherals/USB/IUSBDevice.cs`, `Peripherals/Peripherals/USB/` (`STM32_USB.cs`, `USBHost.cs`, `USB_UART.cs`).
+- egs: `egs-app/src/usb.rs` and its tests, `scripts/esp_usb.py`, `scripts/wio.py`, the scenario `usb` in `scripts/check-esp.py`.

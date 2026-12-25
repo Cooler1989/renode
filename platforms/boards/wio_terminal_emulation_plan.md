@@ -30,7 +30,8 @@ imperfect.
 `Recvfrom`, `Close`, are sockets of the host on 127.0.0.1 only. Every destination is mapped there, so the emulated firmware
 cannot reach the real broker or Home Assistant. This differs from the unrestricted bridge described in M12 below.
 
-**M13 (USB), decided 2026-12-24:** skipped for now by the owner.
+**M13 (USB):** skipped on 2026-12-24, planned on 2026-12-25 together with the egs probe's USB: `wio_terminal_usb_plan.md`, which replaces
+the text of M13 below. Nothing is built yet.
 
 ---
 
@@ -542,6 +543,8 @@ C++ side has a patched 5 s RPC timeout, the Rust side reports the radio as faile
 must hang (check once and record the result).
 
 ### M13 — USB device (very hard, optional, last)
+
+**Replaced by `wio_terminal_usb_plan.md`.**
 
 A SAM D5x USB device-controller model plus a host-side CDC-ACM enumerator, so that the
 C++ firmware's `SerialUSB` output appears as a Renode UART. Datasheet `ch38`. Do not

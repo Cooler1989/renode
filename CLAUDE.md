@@ -30,6 +30,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `platforms/boards/wio_terminal.repl` | board description: core, SysTick, flash + NVMCTRL, PORT, LED, buttons, UARTs, stubs for everything else |
 | `platforms/boards/wio_terminal.md` | **the documentation for all of this — read it first** |
 | `platforms/boards/wio_terminal_emulation_plan.md` | milestone plan (M0–M13) for extending the platform; its section 1 has the rules for every step |
+| `platforms/boards/wio_terminal_usb_plan.md` | **plan for USB: the model and the egs probe's firmware (its W7), steps U0 to U6; the next work here** |
 | `platforms/boards/wio_terminal_nvs_requirements.md` | requirements the NVMCTRL model was written to |
 | `platforms/boards/wio_terminal_usbtap.repl`, `wio_terminal_usbtap_ot_boiler.repl` | the board plus the SerialUSB tap for the C++ firmware, without and with the emulated boiler |
 | `platforms/boards/wio_terminal_semihosting.repl` | the board plus a semihosting console |
@@ -160,7 +161,7 @@ M0 to M12 of the plan are done: both firmwares run with their real OpenTherm dri
 (and `ot_proxy` with an emulated thermostat). Open:
 
 - M12, Wi-Fi: done for the Rust firmware only, including MQTT with a broker in Docker.
-- M13, USB: skipped for now by the owner.
+- M13, USB: planned, not begun. `platforms/boards/wio_terminal_usb_plan.md` says what is next.
 - The C++ firmware needs a slower emulated core to run at a usable speed (`$mips` in `wio_terminal_cpp.resc`): its idle
   task never sleeps.
 
