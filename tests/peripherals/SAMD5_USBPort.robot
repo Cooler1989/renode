@@ -241,3 +241,20 @@ Should End Everything When The Device Goes
     Run For                     0.0205
     Property Should Be          Resets  0x00000003
     Errors Should Be            0
+
+Should Reset The Bus In The Middle
+    Connect Device
+    ${lost}=                    Transfer  0x81  length=64
+    Run For                     0.001
+    Execute Command             sysbus.usbPort BusReset
+    Result Should Be            ${lost}  gone
+    Property Should Be          Connected  False
+    Run For                     0.0205
+    Answer Request              8006000100000800  1201000200000040
+    Property Should Be          Connected  True
+    Property Should Be          Resets  0x00000002
+    # The device has to switch endpoint 1 on again
+    ${number}=                  Transfer  0x81  length=64
+    Run For                     0.005
+    Result Should Be            ${number}  silent
+    Errors Should Be            0

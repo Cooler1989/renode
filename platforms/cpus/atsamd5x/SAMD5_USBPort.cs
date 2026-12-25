@@ -22,6 +22,7 @@ namespace Antmicro.Renode.Peripherals.USB
     //
     // - A script, by commands of the monitor. All data is in hex:
     //     Plug, Unplug      the cable
+    //     BusReset          as computers do when a device does not answer: all transfers end, and it is asked again from the start
     //     Connected         the device is there, was reset, and can be asked
     //     Resets            how many bus resets there were
     //     Transfer endpoint "setup" "data" length ms
@@ -71,6 +72,15 @@ namespace Antmicro.Renode.Peripherals.USB
             isPlugged = false;
             Forget();
             usb.Unplug();
+        }
+
+        public void BusReset()
+        {
+            Forget();
+            if(isPlugged && usb.Attached)
+            {
+                Begin();
+            }
         }
 
         public int Transfer(int endpoint, string setup, string data, int length, int ms)

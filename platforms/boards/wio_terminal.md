@@ -332,6 +332,7 @@ machine LoadPlatformDescription @platforms/boards/wio_terminal_usb_port.repl
 sysbus.usbPort Plug
 sysbus.usbPort Transfer 0 "8006000100001200" "" 0 100     # a request; prints the transfer's number, from 0 on
 sysbus.usbPort Result 0                                   # pending, ok and the data, stall, silent, timeout or gone
+sysbus.usbPort BusReset                                   # in the middle of whatever goes on; the device is asked again from the start
 ```
 
 ## C++ firmware status

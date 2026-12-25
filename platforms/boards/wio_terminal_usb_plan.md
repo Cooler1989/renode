@@ -1,6 +1,6 @@
 # USB of the Wio Terminal: the model, and W7 of the egs probe
 
-**Status 2026-12-25:** U0 to U3 done. Next step: [U4](#u4--the-driver), in egs.
+**Status 2026-12-25:** U0 to U4 done. Next step: [U5](#u5--the-probe-on-the-cable), in egs.
 **Decided by the owner on 2026-12-25:** the firmware is built with `opt-level = "z"`, [for its size](#the-size-of-the-firmware).
 
 **Goal:** a computer on the emulated Wio Terminal's USB port, and the egs probe's firmware as a CMSIS-DAP probe with serial ports on it.
@@ -62,7 +62,7 @@ Measured 2026-12-25 with `egs_app::usb` on a driver without registers, whose ans
 
 **From 208 KB on the firmware reaches into the flash's second bank,** and the CPU can stand still while that is written, in updates and
 settings. The most that fits is 224 KB. So with "s", as now, USB passes the first limit; without the log port, too, once the driver is real.
-**Decided: "z".** What it does to the speed of the wire is not measured yet: U4 begins with that.
+**Decided: "z".** It costs no speed worth mentioning ([U4](#u4--the-driver)), and with the finished driver the firmware has 200.9 KB.
 
 ## Design
 
@@ -86,7 +86,7 @@ settings. The most that fits is 224 KB. So with "s", as now, USB passes the firs
   |---------|--|
   | `Transfer endpoint setup data length ms` | Bytes in hex. Begins a control, bulk or interrupt transfer, returns its number |
   | `Result number` | `pending`, `ok <hex>`, `stall`, `timeout` (NAK until then), `silent` (no answer at all), `gone` (no device) |
-  | `Plug`, `Unplug`, `Connected`, `Resets` | The cable; is there a device that was reset; how many resets so far |
+  | `Plug`, `Unplug`, `BusReset`, `Connected`, `Resets` | The cable; a reset in the middle; is there a device that was reset; how many resets so far |
 
   It resets the bus when the device attaches, and takes the new address when the status stage of SET_ADDRESS is through, not before.
 - **Time:** a transaction takes its bytes at 12 Mbit/s, at most 19 bulk packets of 64 bytes in a frame of 1 ms. The SOF interrupt comes only
@@ -191,12 +191,15 @@ Done 2026-12-25.
 
 ### U4 — The driver
 
-- [ ] **`opt-level = "z"` first** ([decided](#the-size-of-the-firmware)): `check-swd` and a round trip over Wi-Fi, "s" and "z" in
-      turns. If the wire is slower, `egs-bitbang` alone keeps "s". Goal: under 208 KB with the finished driver.
-- [ ] `firmware/wio-terminal/src/usb.rs`: `Driver`, `Bus`, `ControlPipe`, `EndpointIn`, `EndpointOut` on the PAC. All four interrupts at `priority::TASKS`.
-- [ ] `src/bin/check-usb.rs`: the device of `egs_app::usb` with an echo instead of the engine.
-- [ ] The clock: DFLL in USB clock recovery, by the HAL's feature `usb` or by our own code. The datasheet wants the USB on before it (28, "USB Clock Recovery Mode"); the
-      HAL does it the other way round. CPU, time and both UARTs run from this clock: write down what happens to them without a computer.
+Done 2026-12-25. The firmware itself does not use it yet: that is U5.
+
+- [x] **`opt-level = "z"`** ([decided](#the-size-of-the-firmware)), for all of it. By the board's own time, "z" against "s": the wire 5 % slower at 1 MHz, 28 % faster at 4 MHz, 1 % slower with the
+      clock not timed; a round trip over Wi-Fi 5.06 ms instead of 5.02. Size: 179.2 KB instead of 191.1. **With the driver, USB and both serial ports, tried in a copy: 200.9 KB,** RAM 126 KB.
+- [x] `firmware/wio-terminal/src/usb.rs`: `Driver`, `Bus`, `ControlPipe`, `EndpointIn`, `EndpointOut` on the PAC. Three interrupts at `priority::TASKS`, not four: nobody wants the start of each frame.
+- [x] `src/bin/check-usb.rs`: the device of `egs_app::usb` with an echo instead of the engine, which can be told to be busy.
+- [x] The clock, `src/dfll.rs`: our own code, not the HAL's feature `usb`, which also brings `usb-device`. In the datasheet's order: the USB comes on right after it.
+      Without a computer CPU, time and both UARTs run as before: the factory's setting is put back after the multiplier was written, and stays while there are no frames.
+- [x] Here: `BusReset` of the emulated computer, with a test.
 
 What the driver has to do right, each from the datasheet or a working driver:
 
@@ -210,8 +213,25 @@ What the driver has to do right, each from the datasheet or a working driver:
 | Toggles | To 0 when an endpoint is enabled, and when its stall ends |
 | Reads and writes that are dropped | embassy cancels them: no packet may be lost or sent twice |
 
-**Done when:** `check-usb` enumerates, echoes 1,000 packets of 0 to 64 bytes each way, survives a reset of the bus in the middle and unplugging, with `Errors` 0.
-Each line of the table was broken once on purpose, and a check saw it.
+**Done when:** `check-usb` enumerates, echoes 1,000 packets of 0 to 64 bytes each way, survives a reset of the bus in the middle and unplugging, with `Errors` 0. **It does:** scenarios
+`usb_driver` and `usb_driver_resets`, which failed without the driver. Each packet is asked for as soon as the bus is free, on both interfaces at once.
+
+**Each line of the table was broken on purpose,** in 17 ways. 15 were noticed, two of them only after the scenarios were made sharper (all places for requests taken during a reset, a packet before an
+endpoint is halted). The other two do no harm: keeping an old `SUSPEND` over a reset, as `WAKEUP` clears it, and not waking the endpoints at a reset, as they are woken when they are switched on.
+**No test can see one thing:** that the 8 bytes are copied before `RXSTP` is cleared. Here nothing comes between the two.
+
+**All other tests pass:** `check.sh`, the Wio Terminal's set here, and `check-wio.py`, where one check of the LED failed in the full run: it looked 12 times as fast as it could, which can be less than a
+blink. It waits for both states now, and passes alone. Not run again: the Pico W's set and `check-esp.py`, whose code has not changed.
+
+**Found on the way:**
+
+- **The fine step of the DFLL has to be 10 in USB recovery mode** (table 54-68, note 1), for 0.25 % within 11 ms after a resume. The HAL and the Arduino core both write 1. We follow the datasheet;
+  a board has to show it.
+- **"z" showed a weakness of the target's UART:** at 3 Mbaud its reader took all of the CPU, and nothing above the engine nor the engine itself went on. It paused only when it had found nothing, and a
+  look took longer than a byte. It pauses after each look that empties the ring now. So **measuring the wire and a round trip was not enough** to judge a build setting; the scenarios found it.
+- **A reset can be missed.** While the engine is busy the task that reads requests waits for room. If the computer has reset the bus and chosen the configuration again before that, the endpoint is
+  on again, and an answer to the old session would go to the new one. So an OUT endpoint counts how often it was switched on. The drivers of the Pico W and the S3
+  do not (read in their sources, not tried): the S3's only looks whether the endpoint is on, and in the Pico W's a read does not end at all when the bus is reset. Not changed here.
 
 ### U5 — The probe on the cable
 
