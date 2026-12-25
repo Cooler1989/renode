@@ -1,6 +1,6 @@
 # USB of the Wio Terminal: the model, and W7 of the egs probe
 
-**Status 2026-12-25:** U0 done. Next step: [U1](#u1--the-device-model).
+**Status 2026-12-25:** U0 and U1 done. Next step: [U2](#u2--known-firmware).
 **Decided by the owner on 2026-12-25:** the firmware is built with `opt-level = "z"`, [for its size](#the-size-of-the-firmware).
 
 **Goal:** a computer on the emulated Wio Terminal's USB port, and the egs probe's firmware as a CMSIS-DAP probe with serial ports on it.
@@ -126,21 +126,40 @@ What failed at first, and why:
 
 ### U1 — The device model
 
-- [ ] `tests/peripherals/SAMD5_USB.robot`, without firmware: the test writes registers and descriptors, and is the computer through the bus side.
-- [ ] `SAMD5_USB.cs` in place of the stub `usb` at `0x41000000`, `[0-3] -> nvic@[80-83]`: 80 everything else, 81 SOF, 82 TRCPT0, 83 TRCPT1.
-- [ ] Registers: `CTRLA`, `SYNCBUSY` (always 0), `QOSCTRL` and `PADCAL` (stored), `CTRLB`, `DADD`, `STATUS`, `FNUM`, `INTENCLR/SET`, `INTFLAG`,
+Done 2026-12-25.
+
+- [x] `tests/peripherals/SAMD5_USB.robot`, without firmware: the test writes registers and descriptors, and is the computer through the bus side.
+- [x] `SAMD5_USB.cs` in place of the stub `usb` at `0x41000000`, `[0-3] -> nvic@[80-83]`: 80 everything else, 81 SOF, 82 TRCPT0, 83 TRCPT1.
+- [x] Registers: `CTRLA`, `SYNCBUSY` (always 0), `QOSCTRL` and `PADCAL` (stored), `CTRLB`, `DADD`, `STATUS`, `FNUM`, `INTENCLR/SET`, `INTFLAG`,
       `EPINTSMRY`, `DESCADD`, and for each endpoint `EPCFG`, `EPSTATUSCLR/SET`, `EPSTATUS`, `EPINTFLAG`, `EPINTENCLR/SET`.
-- [ ] In RAM: `ADDR`, `PCKSIZE` with multi-packet transfers and `AUTO_ZLP`, `STATUS_BK`.
-- [ ] Bus reset clears what 38.6.2.4 lists: `EPCFG` of all endpoints but 0, `DADD`, the endpoints' interrupts and stalls. **Not in the list:** the
+- [x] In RAM: `ADDR`, `PCKSIZE` with multi-packet transfers and `AUTO_ZLP`, `STATUS_BK`.
+- [x] Bus reset clears what 38.6.2.4 lists: `EPCFG` of all endpoints but 0, `DADD`, the endpoints' interrupts and stalls. **Not in the list:** the
       toggles, `BK0RDY` and `BK1RDY`. The model keeps them, so a driver that forgets them is caught.
-- [ ] SETUP (38.6.2.6): sets both toggles and `BK0RDY`, clears `BK1RDY` and both stalls. OUT with a wrong toggle: ACK, and the data is dropped.
-- [ ] After a packet shorter than the maximum the chip writes the CRC into the buffer, too: up to 2 bytes. The model does so.
-- [ ] Unplugged: SUSPEND after 3 ms, as the USB specification has it. Plugged in again: WAKEUP, and a reset.
+- [x] SETUP (38.6.2.6): sets both toggles and `BK0RDY`, clears `BK1RDY` and both stalls. OUT with a wrong toggle: ACK, and the data is dropped.
+- [x] After a packet shorter than the maximum the chip writes the CRC into the buffer, too: up to 2 bytes. The model does so.
+- [x] Unplugged: SUSPEND after 3 ms, as the USB specification has it. Plugged in again: WAKEUP, and a reset.
 
 Not modelled, warned about once: host mode, low speed, isochronous, two banks for one direction, LPM, remote wake-up.
 
 **Done when:** the test covers SETUP, IN and OUT, each with ACK, NAK and STALL; toggles; reset; all four interrupt lines. Without a computer the board behaves
 as with the stub, and all tests of U0 pass.
+
+**The tests:** 22. The suite failed before there was a model. The model was then broken in eight places, one at a time, and each was noticed. SETUP
+has no NAK and no STALL: the chip takes it or, with `RXSTP` still set, does not answer.
+
+**Beyond the plan:** the unmodified C++ firmware, on the board without the tap, was asked by hand for its descriptors. It gives them (`2886:802D`, 75 bytes of
+configuration), and a STALL for an unknown one; `Errors` 0. So the interrupts arrive and the Arduino core works with the model as far as that.
+
+**All tests of U0 pass,** but not all at the first try: with other work on this PC, two of the Pico W's and two checks of `check-wio.py` (`network`, `uart`) ran out of
+their time in seconds of the real clock. Alone they pass, the two scenarios three times of three; with the old stub one of two such runs failed, too.
+
+**Found on the way:**
+
+- **The datasheet and the Arduino core disagree about `MULTI_PACKET_SIZE`.** After each sent packet the chip adds its length there, says 38.6.2.10. The core never clears the
+  field for bulk endpoints; then each packet but the first would be empty, and it works on real boards. So the model leaves the field alone
+  if the transfer is one packet. Our driver has to write 0 each time, which is right in both cases.
+- **`EPSTATUSCLR` and `EPSTATUSSET` read as 0.** The core changes them with read-modify-write: if they showed the status, that would clear all of it.
+- **A device that is plugged in, but not reset yet, sees a suspend,** too: no frames for 3 ms. A driver has to live with SUSPEND before the first reset.
 
 ### U2 — Known firmware
 
@@ -212,6 +231,7 @@ Each line of the table was broken once on purpose, and a check saw it.
 - Enumerates on Linux, Windows and through a hub, with the bootloader before it. Accuracy of the clock with and without a computer.
 - The real `egs` and stock probe-rs over the cable: `egs bench`, an hour without an error. In Renode only the bytes they send are tested, not the
   programs themselves.
+- What `MULTI_PACKET_SIZE` holds after a packet was sent ([U1](#u1--the-device-model)): read it once with a debugger.
 - Suspend, a sleeping PC, power from the header without a computer. The chip's errata for USB: not read yet.
 
 ## Risks

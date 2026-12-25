@@ -44,6 +44,7 @@ Renode itself, confine changes to the Wio Terminal files below.
 | `platforms/cpus/atsamd5x/BoilerThermalModel.cs` | burner, heating loop and tank of that boiler (`sysbus.boiler Simulate true`); port of `~/projects/rusty_boiler_workspace/boiler_simulation_ot_lib`, keep both the same |
 | `platforms/cpus/atsamd5x/SAMD5_SERCOM_USART.cs` | SERCOM as UART: four interrupt lines, receive, DMA requests |
 | `platforms/cpus/atsamd5x/SAMD5_WDT.cs`, `SAMD5_RSTC.cs` | watchdog, reset controller (`RCAUSE`) |
+| `platforms/cpus/atsamd5x/SAMD5_USB.cs` | USB device controller; the computer's side is single transactions: `sysbus.usb Setup`, `Out`, `In`, `Errors` |
 | `platforms/cpus/atsamd5x/SAMD5_SERCOM_SPI.cs` | SERCOM as SPI master with one device: LCD, microSD, header |
 | `platforms/cpus/atsamd5x/ILI9341.cs` | the display; `sysbus.sercom7.lcd SaveScreenshot @file.png` |
 | `platforms/cpus/atsamd5x/RTL8720_ERPC.cs` | the Wi-Fi coprocessor's eRPC interface: scan, connect, DHCP, client and server sockets mapped to 127.0.0.1, faults; its times on `wio_terminal_wifi_timing.repl` |
@@ -141,7 +142,7 @@ interrupt.
 
 - TCC and RTC timers. (The OpenTherm bus drivers of both firmwares do run: TC, DMAC, EIC and EVSYS
   are modelled. Use the `wio_terminal_ot_*.repl` boards to give them a bus partner.)
-- USB. The bus never attaches, so USB serial output is silent and `while (!Serial)` hangs.
+- A computer on the USB port. The device controller is modelled, but nothing is plugged in: USB serial output is silent and `while (!Serial)` hangs.
   Firmware must log on **Serial1 / SERCOM2 UART** (for `rust_ot_wio`, the `log-uart` sink
   rather than RTT or semihosting).
 - ADC: conversions are always ready and read 0.
@@ -161,7 +162,7 @@ M0 to M12 of the plan are done: both firmwares run with their real OpenTherm dri
 (and `ot_proxy` with an emulated thermostat). Open:
 
 - M12, Wi-Fi: done for the Rust firmware only, including MQTT with a broker in Docker.
-- M13, USB: planned, not begun. `platforms/boards/wio_terminal_usb_plan.md` says what is next.
+- M13, USB: the device controller is done (U1), a computer for it is next. `platforms/boards/wio_terminal_usb_plan.md` says what is next.
 - The C++ firmware needs a slower emulated core to run at a usable speed (`$mips` in `wio_terminal_cpp.resc`): its idle
   task never sleeps.
 

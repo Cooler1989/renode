@@ -52,7 +52,7 @@ ELFs land in `output/wio_terminal/`. Rebuild after every firmware change: the te
 | Display ILI9341 / microSD | `sysbus.sercom7.lcd` / `sysbus.sercom6` |
 | Buttons, 5-way switch | `sysbus.gpioC.button_a` to `button_c`, `sysbus.gpioD.switch_up`, `_down`, `_left`, `_right`, `_press` |
 
-USB is not modelled: firmware has to log on Serial1.
+No computer is on the USB port: firmware has to log on Serial1.
 
 ## Live session with MQTT and Home Assistant
 

@@ -31,7 +31,7 @@ imperfect.
 cannot reach the real broker or Home Assistant. This differs from the unrestricted bridge described in M12 below.
 
 **M13 (USB):** skipped on 2026-12-24, planned on 2026-12-25 together with the egs probe's USB: `wio_terminal_usb_plan.md`, which replaces
-the text of M13 below. Nothing is built yet.
+the text of M13 below and says what is done.
 
 ---
 

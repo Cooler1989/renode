@@ -309,10 +309,11 @@ tcc4: Miscellaneous.SAMD5_Stub @ sysbus 0x43001000
     size: 0x400
     selfClearing: "0x0=0x01"
 
-// USB (stub): the bus never attaches
-usb: Miscellaneous.SAMD5_Stub @ sysbus 0x41000000
-    size: 0x400
-    selfClearing: "0x0=0x01"
+// USB device controller. Nothing is plugged in
+usb: USB.SAMD5_USB @ sysbus 0x41000000
+    [0-3] -> nvic@[80-83]
+    preinit:
+        include @platforms/cpus/atsamd5x/SAMD5_USB.cs
 
 // DSU (stub): STATUSB.PROT = 0
 dsu: Miscellaneous.SAMD5_Stub @ sysbus 0x41002000
