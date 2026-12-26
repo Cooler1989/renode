@@ -364,10 +364,11 @@ aes: Miscellaneous.SAMD5_Stub @ sysbus 0x42002400
     size: 0x400
     selfClearing: "0x0=0x01"
 
-// TRNG (stub): INTFLAG.DATARDY = 1, DATA = 0
-trng: Miscellaneous.SAMD5_Stub @ sysbus 0x42002800
+// TRNG: a new number with each read of DATA; always ready, no interrupt
+trng: Python.PythonPeripheral @ sysbus 0x42002800
     size: 0x400
-    fixedValues: "0x0A=0x01"
+    initable: true
+    filename: "scripts/pydev/samd5-trng.py"
 
 // ICM (stub)
 icm: Miscellaneous.SAMD5_Stub @ sysbus 0x42002C00

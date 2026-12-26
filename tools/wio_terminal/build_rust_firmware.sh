@@ -26,8 +26,10 @@ proxy|bin|ot_proxy|log-uart
 proxy_mfrq|bin|ot_proxy|log-uart,ot-mfrq
 wifi|bin|boiler_controller|boiler-simulation,log-uart,network-wifi
 mqtt|bin|boiler_controller|log-uart,ot-mfrq,network-wifi,net-mqtt,net-time,net-log|release
+ot_link|bin|boiler_controller|log-uart,ot-mfrq,network-wifi,net-mqtt,net-log,net-ot-link|release
 wifi_scan|example|wifi_scan|
 net_provision|example|net_provision|nvs-samd
+net_provision_link|example|net_provision|nvs-samd,net-ot-link
 wifi_tcp_echo|example|wifi_tcp_echo|
 "
 
@@ -35,11 +37,13 @@ wifi_tcp_echo|example|wifi_tcp_echo|
 # and an MQTT broker on its gateway, which the model turns into 127.0.0.1 of this machine.
 export WIFI_SSID=RENODE-AP WIFI_PASS=renode-password NET_ENABLED=1
 export MQTT_BROKER_IP=192.168.77.1 MQTT_PORT=1883 NET_MQTT_CONTROL=1 LOG_UDP_IP=192.168.77.1 LOG_UDP_PORT=5514
+# OpenTherm link to a thermostat on another device: a program on this machine. The key of the tests, nobody's secret
+export OT_LINK_KEY=0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20 OT_LINK_PEER_IP=192.168.77.1
 # Lines of the UDP log (default: warnings only)
 export LOG_UDP=warn,time=info
 # Not taken from the caller's environment: they could hold values of the real installation
 unset MQTT_USER MQTT_PASS NET_DIAG_PORT NET_DEVICE_ID NET_DISCOVERY_PREFIX NET_MQTT_ADMIN \
-    FILE_SERVER_IP FILE_SERVER_PORT TIME_SERVER_IP TIME_SERVER_PORT NET_CLEAR
+    FILE_SERVER_IP FILE_SERVER_PORT TIME_SERVER_IP TIME_SERVER_PORT NET_CLEAR OT_LINK_PORT
 
 mkdir -p "$OUT"
 failed=0
@@ -68,6 +72,16 @@ while IFS='|' read -r variant kind name features profile; do
         src="$TARGET_DIR/$profile/$name"
     fi
     cp "$src" "$OUT/$variant.elf"
+    if [ "$variant" = ot_link ]; then
+        # The other device of the link, a program for this machine
+        host="$(rustc -vV | sed -n 's/^host: //p')"
+        if (cd "$FW/crates" && cargo build --target "$host" -p boiler-testkit --bin boiler-host > "$OUT/boiler-host.build.log" 2>&1); then
+            cp "$FW/crates/target/$host/debug/boiler-host" "$OUT/boiler-host"
+        else
+            echo "   build failed, see $OUT/boiler-host.build.log" >&2
+            failed=1
+        fi
+    fi
     echo "   -> $OUT/$variant.elf"
 done <<< "$VARIANTS"
 exit $failed

@@ -27,6 +27,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
     {
         public OpenThermPeer(IMachine machine, bool isThermostat = false, bool inputIdleHigh = true, bool outputIdleHigh = false)
         {
+            this.machine = machine;
             IsThermostat = isThermostat;
             InputIdleHigh = inputIdleHigh;
             this.outputIdleHigh = outputIdleHigh;
@@ -224,6 +225,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             AnswerTimeouts = 0;
             ShortestBit = ulong.MaxValue;
             LongestBit = 0;
+            LongestPause = 0;
+            lastFrameAt = null;
         }
 
         public bool Simulate
@@ -316,6 +319,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public int CorruptFrames { get; set; }
 
         public uint FramesReceived { get; private set; }
+
+        // Milliseconds between two received frames, the most since ResetStatistics
+        public ulong LongestPause { get; private set; }
 
         public uint FramesSent { get; private set; }
 
@@ -447,6 +453,12 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 return;
             }
             FramesReceived++;
+            var at = machine.ElapsedVirtualTime.TimeElapsed.TotalMilliseconds;
+            if(lastFrameAt.HasValue)
+            {
+                LongestPause = Math.Max(LongestPause, (ulong)(at - lastFrameAt.Value));
+            }
+            lastFrameAt = at;
             LastFrame = frame;
             var type = (frame >> 28) & 0x7;
             var id = (int)((frame >> 16) & 0xFF);
@@ -603,6 +615,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private readonly LimitTimer simulationTimer;
         private readonly Dictionary<int, ushort> values;
         private readonly List<uint> requests;
+        private readonly IMachine machine;
+        private double? lastFrameAt;
         private readonly Queue<int> lastIds = new Queue<int>();
         private readonly LimitTimer receiveTimer;
         private readonly LimitTimer transmitTimer;

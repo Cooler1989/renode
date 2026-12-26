@@ -21,6 +21,7 @@ Runs an Arduino (Seeed SAMD core) or Embassy ELF for the Wio Terminal (ATSAMD51P
 | `platforms/cpus/atsamd5x/RTL8720_ERPC.cs` | Wi-Fi coprocessor, eRPC interface |
 | `platforms/boards/wio_terminal_semihosting.repl` | Board with a semihosting console |
 | `scripts/pydev/samd5-clocks.py` | Makes clock/oscillator status registers report ready, so clock init does not spin |
+| `scripts/pydev/samd5-trng.py` | Random number generator: another number with each read |
 | `scripts/pydev/samd5-sercom-sink.py` | I2C SERCOMs: transfers complete at once, data is discarded |
 | `scripts/single-node/wio_terminal.resc` | Loads the board and your ELF |
 | `tests/platforms/wio_terminal.robot` | Smoke test: waits for a line on Serial1 |
@@ -130,7 +131,8 @@ start
 - `sysbus.boiler SetValue 25 0x3780` sets the answer for a data ID (here the boiler temperature, 55.5 in f8.8),
   `GetValue 1` reads what the firmware wrote, `RemoveValue 25` makes the ID unknown.
 - `sysbus.boiler IgnoreRequests 1` leaves the next request unanswered, `CorruptFrames 1` breaks the next parity bit.
-- `FramesReceived`, `FramesSent`, `FrameErrors`, `Glitches`, `ShortestBit`, `LongestBit` (us) and `LastIds` tell what
+- `FramesReceived`, `FramesSent`, `FrameErrors`, `Glitches`, `ShortestBit`, `LongestBit` (us), `LongestPause` (ms between two
+  frames) and `LastIds` tell what
   was seen on the wire; `logLevel 0 sysbus.boiler` logs every frame.
 - `InputIdleHigh` and `OutputIdleHigh` set the pin levels of an idle bus, for other adapters.
 
@@ -344,7 +346,9 @@ each ELF to `output/wio_terminal/<variant>.elf`. Variants: `sim`
 (`boiler_controller --features boiler-simulation,log-uart`), `sim_polling` (+
 `buttons-polling`), `sim_sdcard` (+ `log-sdcard`), `hw` (`log-uart`, real OpenTherm bus), `proxy_sim`, `proxy`, and
 `hw_mfrq`, `proxy_mfrq` (the same with the timer/DMA OpenTherm driver, `ot-mfrq`);
-`wifi` (`network-wifi`), `mqtt` (release build: `ot-mfrq,network-wifi,net-mqtt,net-time,net-log`) and the examples `wifi_scan` and `net_provision`.
+`wifi` (`network-wifi`), `mqtt` (release build: `ot-mfrq,network-wifi,net-mqtt,net-time,net-log`) `ot_link` (release
+build: `ot-mfrq,network-wifi,net-mqtt,net-log,net-ot-link`, and `boiler-host`, the other device of the link, a program for this
+machine) and the examples `wifi_scan`, `net_provision` and `net_provision_link`.
 
 ```
 tools/wio_terminal/build_rust_firmware.sh
