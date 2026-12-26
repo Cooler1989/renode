@@ -134,6 +134,8 @@ start
 - `FramesReceived`, `FramesSent`, `FrameErrors`, `Glitches`, `ShortestBit`, `LongestBit` (us), `LongestPause` (ms between two
   frames) and `LastIds` tell what
   was seen on the wire; `logLevel 0 sysbus.boiler` logs every frame.
+- `RecordFrames "/path"` writes every request with its answer, the virtual time and the time of the host to a file. The
+  tests of `rust_ot_wio` with two emulated devices use it (`tools/ot_link/pair.py` there).
 - `InputIdleHigh` and `OutputIdleHigh` set the pin levels of an idle bus, for other adapters.
 
 ### A boiler that heats

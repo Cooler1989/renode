@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
 
 using Antmicro.Renode.Core;
@@ -227,6 +228,14 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             LongestBit = 0;
             LongestPause = 0;
             lastFrameAt = null;
+        }
+
+        // Writes a line for each request to a file, at once: virtual time in ms, time of the host in ms since 1970, request and
+        // answer in hexadecimal; "-" if there was no answer. A reset of the machine does not end it
+        public void RecordFrames(string path)
+        {
+            record?.Dispose();
+            record = new StreamWriter(path) { AutoFlush = true };
         }
 
         public bool Simulate
@@ -490,9 +499,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             if(IgnoreRequests > 0)
             {
                 IgnoreRequests--;
+                Record(at, frame, "-");
                 return;
             }
             answer = Answer(type, id, value);
+            Record(at, frame, $"{answer:X8}");
             StartDelay(AnswerDelay);
         }
 
@@ -532,6 +543,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
             // The status exchange returns the master's byte with the slave's
             return MakeFrame(ReadAck, (uint)id, id == 0 ? (uint)((value & 0xFF00) | (stored & 0xFF)) : stored);
+        }
+
+        private void Record(double at, uint request, string reply)
+        {
+            record?.WriteLine(FormattableString.Invariant($"{at:F0} {DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()} {request:X8} {reply}"));
         }
 
         private void StartDelay(ulong milliseconds)
@@ -617,6 +633,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private readonly List<uint> requests;
         private readonly IMachine machine;
         private double? lastFrameAt;
+        private StreamWriter record;
         private readonly Queue<int> lastIds = new Queue<int>();
         private readonly LimitTimer receiveTimer;
         private readonly LimitTimer transmitTimer;
