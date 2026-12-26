@@ -1,6 +1,6 @@
 # USB of the Wio Terminal: the model, and W7 of the egs probe
 
-**Status 2026-12-25:** U0 to U5 done. Next step: [U6](#u6--the-rest-of-w7), in egs.
+**Status 2026-12-25:** U0 to U6 done. What is left is [for a board](#later-on-a-board-for-gate-b).
 **Decided by the owner on 2026-12-25:** the firmware is built with `opt-level = "z"`, [for its size](#the-size-of-the-firmware).
 
 **Goal:** a computer on the emulated Wio Terminal's USB port, and the egs probe's firmware as a CMSIS-DAP probe with serial ports on it.
@@ -253,13 +253,22 @@ its flash, and the wire has a clock, so both will be less.
 
 ### U6 — The rest of W7
 
-- [ ] `egs firmware trust` and an update over USB. `reboot`, and `reboot --bootloader`: the computer sees the device go and, after `reboot`, come back.
-- [ ] Unplugged while debugging: the engine is released, as when a TCP client goes. How the other boards see that is open in egs, `B-multi-board.md`.
-- [ ] The USB half of `ramlink.rs` goes, its scenarios use the cable. The TCP half stays: its times do not depend on the PC.
-- [ ] Documents. Here: `wio_terminal.md`, `CLAUDE.md`, the skills, "Not modelled". In egs: W7 and gate B, `README.md`, the skill `egs-probe-setup`,
-      `Cargo.toml` ("USB is still to come").
+Done 2026-12-26.
 
-**Done when:** `check.sh`, `check-wio.py`, `check-esp.py` and both sets of tests here pass.
+- [x] `egs firmware trust` and an update over USB, by the bytes that `egs` sends: 3,545 packets, confirmed over USB. `reboot`, and `reboot --bootloader`: the answer comes first, then the computer sees
+      the device go, and come back. Scenario `usb_update`. All of it worked with the firmware of U5.
+- [x] Unplugged while debugging: the engine lets go of the target within 10 ms, as when a TCP client goes. Scenario `usb_unplugged`, which failed before. The device sees only that the bus is
+      silent (SUSPEND), so a computer that goes to sleep looks the same: its debugger has to connect again. It is in `egs_app::usb`, so the Pico W and the ESP32-S3 have it, too.
+- [x] The USB half of `ramlink.rs` is gone, and what takes a cable goes over the cable: in `settings`, `debugging` and `update_refused`. The TCP half stays: its times do not depend on the PC.
+- [x] Documents, here and in egs. `egs` no longer says that this board has no USB.
+
+**Done when:** `check.sh`, `check-wio.py`, `check-esp.py` and both sets of tests here pass. **They do:** 36 scenarios of `check-wio.py`; in its full run two checks
+still expected what was so before U6, and pass since they were corrected. Here 193 and 67 tests.
+
+**Found on the way:** `check-esp.py` sometimes gets no answer within 3 s right after the emulated S3 has started again (scenarios `update`, `power_cut`). It is not from this work: with the
+firmware from before U6 it happened in 3 of 4 full runs, with the one after it in 2 of 7. Not looked into.
+
+**Left open:** a serial port that was open when the cable went counts as open until the next computer comes.
 
 ## Later, on a board: for gate B
 

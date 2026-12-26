@@ -323,7 +323,7 @@ It takes two seconds of the board's time to find the device and open the port; w
 firmware does wrong, `LastError` says what. `WriteLine` ends with a carriage return only.
 
 Tested with two drivers that work on real boards: the Arduino core's (the C++ firmware prints the same as with the tap) and atsamd-hal's (`usb_serial_display`, built by
-`tools/wio_terminal/build_usb_example.sh`). The plan and what is next: `wio_terminal_usb_plan.md`.
+`tools/wio_terminal/build_usb_example.sh`). Then the egs probe's own driver was made with it. How, and what was found: `wio_terminal_usb_plan.md`.
 
 A computer that is a script, by commands of the monitor (described in `SAMD5_USBPort.cs`):
 
@@ -394,7 +394,7 @@ The test is not listed in `tests/tests.yaml` because it needs your ELF. The flas
 
 ## Not modelled
 
-- USB: host mode, isochronous endpoints, two banks for one direction, remote wake-up. What a computer does with it: only a serial port.
+- USB: host mode, isochronous endpoints, two banks for one direction, remote wake-up. Renode's own computer does only a serial port with it; a script can do all transfers.
 - ADC: `analogRead()` waits forever.
 - TCC/RTC: they do not count. `analogWrite()` on a TCC pin does nothing.
 - Accelerometer, QSPI flash: transfers succeed but reads return 0.

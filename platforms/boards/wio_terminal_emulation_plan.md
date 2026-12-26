@@ -30,7 +30,7 @@ imperfect.
 `Recvfrom`, `Close`, are sockets of the host on 127.0.0.1 only. Every destination is mapped there, so the emulated firmware
 cannot reach the real broker or Home Assistant. This differs from the unrestricted bridge described in M12 below.
 
-**M13 (USB):** skipped on 2026-12-24, planned on 2026-12-25 together with the egs probe's USB: `wio_terminal_usb_plan.md`, which replaces
+**M13 (USB):** skipped on 2026-12-24, done on 2026-12-26 together with the egs probe's USB: `wio_terminal_usb_plan.md`, which replaces
 the text of M13 below and says what is done.
 
 ---
