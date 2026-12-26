@@ -1,6 +1,6 @@
 # USB of the Wio Terminal: the model, and W7 of the egs probe
 
-**Status 2026-12-25:** U0 to U4 done. Next step: [U5](#u5--the-probe-on-the-cable), in egs.
+**Status 2026-12-25:** U0 to U5 done. Next step: [U6](#u6--the-rest-of-w7), in egs.
 **Decided by the owner on 2026-12-25:** the firmware is built with `opt-level = "z"`, [for its size](#the-size-of-the-firmware).
 
 **Goal:** a computer on the emulated Wio Terminal's USB port, and the egs probe's firmware as a CMSIS-DAP probe with serial ports on it.
@@ -235,13 +235,21 @@ blink. It waits for both states now, and passes alone. Not run again: the Pico W
 
 ### U5 — The probe on the cable
 
-- [ ] Scenario `usb`, the counterpart of the one in `check-esp.py`: a blank board, enumeration, INFO, full packets, the network by `egs wifi set`'s bytes, joining, the
-      hub and the allowed hosts; the engine belongs to one link at a time.
-- [ ] Scenario `usb_serial`: rate and data of the target's UART both ways with `wio_probe_uart.repl`; the probe's log on the second port (`with_log`).
-- [ ] The firmware's USB tasks in the executor above the engine: it blocks for up to 3 s, and USB has to answer meanwhile.
-- [ ] A target debugged over USB (`wio_probe_dummy.repl`) while a client on Wi-Fi reads the log.
+Done 2026-12-26. The firmware has 200.7 KB with it, and 126 KB of RAM.
 
-**Done when:** those pass, and all scenarios from before.
+- [x] `firmware/wio-terminal/src/cable.rs`: the device of `egs_app::usb` and both serial ports, in the executor above the engine. Not in the build with the link in RAM, whose USB half would
+      take the answers: that goes in U6.
+- [x] Scenario `usb`, the counterpart of the one in `check-esp.py`: a blank board, enumeration, INFO, full packets, the network by `egs wifi set`'s bytes, joining, the
+      hub and the allowed hosts; the engine belongs to one link at a time.
+- [x] Scenario `usb_serial`: rate and data of the target's UART both ways with `wio_probe_uart.repl`; the probe's log on the second port, each time from its start on. While the engine blocks for a
+      second (`DAP_SWJ_Pins` with something that holds nRESET low), the device answers and 500 bytes go each way.
+- [x] Scenario `usb_debugging`: a target debugged over USB (`wio_probe_dummy.repl`) while a client on Wi-Fi reads the log.
+- [x] The screen says `Debugger  on USB`. It knew only those on the network, and would have said "nobody".
+
+**Done when:** those pass, and all scenarios from before. **They do:** 34 scenarios with 240 checks in one run, and `check.sh`.
+
+**Speed, by the board's time in Renode:** 56 bytes of the target's RAM in each packet, as fast as they are asked for: 140 KB/s. An echo of 63 bytes: 4,600 a second. On a board the CPU waits for
+its flash, and the wire has a clock, so both will be less.
 
 ### U6 — The rest of W7
 
