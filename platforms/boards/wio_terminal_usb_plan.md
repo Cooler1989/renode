@@ -266,7 +266,8 @@ Done 2026-12-26.
 still expected what was so before U6, and pass since they were corrected. Here 193 and 67 tests.
 
 **Found on the way:** `check-esp.py` sometimes gets no answer within 3 s right after the emulated S3 has started again (scenarios `update`, `power_cut`). It is not from this work: with the
-firmware from before U6 it happened in 3 of 4 full runs, with the one after it in 2 of 7. Not looked into.
+firmware from before U6 it happened in 3 of 4 full runs, with the one after it in 2 of 7. **It was the check, not the probe:** it took a line from before the restart for the new one, and asked while the probe was
+still booting. Corrected in egs on the same day, branch `check-esp-restart`.
 
 **Left open:** a serial port that was open when the cable went counts as open until the next computer comes.
 
