@@ -15,6 +15,8 @@ Link And Broker Should Share The Radio
     Log All Messages
     Message Should Arrive     ${BASE}/availability online  30
     Run Until                 30  Setpoint On The Bus Should Be  65
+    Message Should Arrive     homeassistant/binary_sensor/.*/ot_link/config .*"stat_t":"~/diag"
+    Message Should Arrive     ${BASE}/diag .*"ot_link":true,"ot_link_role":"boiler"
     Execute Command           sysbus.boiler ResetStatistics
     # a lease goes first, as with a thermostat on this device; it too waits for the boost
     Broker                    pub  ${BASE}/cmd/ch_setpoint  {"value":52,"request_id":"link-1"}
